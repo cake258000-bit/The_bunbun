@@ -1,0 +1,1820 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>thebunny cammy (@thebunny_cammy) — เช่ากล้องดิจิทัลโทนละมุน</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #FAF7F5;
+      --surface: #FFFDFC;
+      --surface-soft: #F7EFEF;
+      --rose: #E8B4B8;
+      --rose-light: #F3D5D8;
+      --rose-deep: #C68389;
+      --ink: #2A272A;
+      --muted: #6E676E;
+      --line: #F3D5D8;
+      --line-soft: #EAD9DC;
+      --ok: #297A57;
+      --ok-bg: #E7F5EE;
+      --warn: #9F5F14;
+      --warn-bg: #FFF3E2;
+      --danger: #B43748;
+      --danger-bg: #FDECEF;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 12% 4%, rgba(243, 213, 216, 0.55), transparent 36%),
+        radial-gradient(circle at 88% 8%, rgba(232, 180, 184, 0.28), transparent 40%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .pastel-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      box-shadow: 0 12px 30px rgba(42, 39, 42, 0.05);
+    }
+
+    .pastel-soft {
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+
+    .btn-pastel {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      text-decoration: none;
+      touch-action: manipulation;
+    }
+
+    .btn-pastel:hover { background: var(--surface-soft); border-color: var(--rose); }
+    .btn-rose { background: var(--rose); border-color: var(--rose); color: var(--ink); }
+    .btn-rose:hover { background: var(--rose-deep); border-color: var(--rose-deep); color: var(--surface); }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+
+    .pill-rose {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--rose-light);
+      color: var(--ink);
+      border: 1px solid var(--rose);
+    }
+
+    .pill-neutral { background: var(--surface-soft); color: var(--muted); border: 1px solid var(--line-soft); }
+
+    .slot-pill {
+      padding: 7px 11px;
+      border-radius: 12px;
+      border: 1px solid var(--line-soft);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      touch-action: manipulation;
+    }
+    .slot-pill:hover:not(:disabled) { border-color: var(--rose-deep); background: var(--rose-light); }
+    .slot-pill.selected { background: var(--rose); border-color: var(--rose-deep); color: var(--ink); }
+    .slot-pill:disabled { background: var(--danger-bg); border-color: #F2C2CA; color: var(--danger); cursor: not-allowed; opacity: 0.82; }
+
+    .stamp-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+    .stamp-box {
+      border: 1.5px dashed var(--rose);
+      border-radius: 12px;
+      padding: 7px 4px;
+      text-align: center;
+      font-size: 11px;
+      background: var(--surface);
+      color: var(--ink);
+    }
+    .stamp-box.filled { border-style: solid; background: var(--rose-light); border-color: var(--rose-deep); font-weight: 700; }
+    .stamp-box.sixth { border-style: solid; border-color: var(--rose); background: var(--surface-soft); font-weight: 700; }
+
+    .dialog-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(42, 39, 42, 0.45);
+      backdrop-filter: blur(4px);
+      overflow-y: auto;
+    }
+    .dialog-backdrop.open { display: flex; }
+
+    .dialog-panel {
+      width: 100%;
+      max-width: 740px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(42, 39, 42, 0.22);
+    }
+    .dialog-panel.wide { max-width: 980px; }
+
+    .blueprint-stage {
+      border-radius: 18px;
+      border: 1.5px dashed var(--rose-deep);
+      background:
+        linear-gradient(to right, rgba(243, 213, 216, 0.45) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(243, 213, 216, 0.45) 1px, transparent 1px),
+        var(--surface);
+      background-size: 24px 24px;
+      padding: 16px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <header class="sticky top-0 z-40 border-b border-[var(--line)] bg-[#FAF7F5]/92 backdrop-blur-md">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+      <button
+        type="button"
+        id="bunnyCameraTrigger"
+        class="flex items-center gap-3 text-left bg-transparent border-0 p-1 rounded-2xl cursor-pointer select-none"
+        style="touch-action: manipulation;"
+        aria-label="thebunny cammy bunny camera trigger"
+      >
+        <span class="w-11 h-11 rounded-2xl bg-[var(--rose-light)] border border-[var(--rose)] flex items-center justify-center shrink-0">
+          <svg width="28" height="28" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <ellipse cx="13" cy="7.5" rx="2.6" ry="5.5" transform="rotate(-10 13 7.5)" fill="#F3D5D8" stroke="#2A272A" stroke-width="1.6"/>
+            <ellipse cx="23" cy="7.5" rx="2.6" ry="5.5" transform="rotate(10 23 7.5)" fill="#F3D5D8" stroke="#2A272A" stroke-width="1.6"/>
+            <rect x="6.5" y="12" width="23" height="16.5" rx="6" fill="#FFFDFC" stroke="#2A272A" stroke-width="1.8"/>
+            <rect x="10.5" y="10" width="6" height="2.4" rx="1.2" fill="#E8B4B8" stroke="#2A272A" stroke-width="1.3"/>
+            <circle cx="18" cy="20.5" r="5.2" fill="#F7EFEF" stroke="#2A272A" stroke-width="1.7"/>
+            <circle cx="18" cy="20.5" r="2.2" fill="#E8B4B8" stroke="#2A272A" stroke-width="1.3"/>
+            <circle cx="26.2" cy="15.8" r="1.4" fill="#C68389"/>
+          </svg>
+        </span>
+        <div>
+          <div class="font-bold text-base tracking-tight text-[var(--ink)]">thebunny cammy</div>
+          <div class="text-xs text-[var(--muted)]">@thebunny_cammy • เช่ากล้องมินิมอลโทนละมุน</div>
+        </div>
+      </button>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <span id="storeSyncBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--ok-bg)] text-[var(--ok)] border border-[#C6E5D5]">
+          กำลังซิงก์ Cloud...
+        </span>
+        <button type="button" id="openPaymentPreviewBtn" class="btn-pastel btn-sm">พรีวิวระบบชำระเงิน</button>
+        <button type="button" id="refreshQueueBtn" class="btn-pastel btn-sm">รีเฟรชคิว</button>
+        <button type="button" id="openLookupModalBtn" class="btn-pastel btn-sm btn-rose">เช็กสถานะ / เลือกวิธีรับกล้อง</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 space-y-7">
+    <div id="noticeBanner" class="hidden pastel-card p-3.5 text-sm font-medium bg-[var(--rose-light)] border-[var(--rose)] flex items-center justify-between gap-3">
+      <span id="noticeBannerText"></span>
+      <button type="button" id="closeNoticeBtn" class="btn-pastel btn-sm">ปิด</button>
+    </div>
+
+    <section class="pastel-card p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+      <div class="lg:col-span-7 space-y-3">
+        <div class="flex flex-wrap gap-2">
+          <span class="pill-rose">Canon IXUS Series</span>
+          <span class="pill-rose pill-neutral">เช่ารายวัน 1 วัน+ รับ +1 แต้ม (ครบ 5 ฟรีครั้งที่ 6)</span>
+          <span class="pill-rose pill-neutral">ใช้โค้ดส่วนลดได้ 1 โค้ด / การจอง</span>
+        </div>
+        <h1 id="heroTitleText" class="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
+          เก็บมูดละมุนทุกโมเมนต์กับกล้องดิจิทัลโทนเกาหลีมินิมอล
+        </h1>
+        <p id="heroSubtitleText" class="text-sm text-[var(--muted)]">
+          เช่าได้ทั้ง <strong>รายชั่วโมง (1–7 ชม.)</strong> และ <strong>รายวัน (1–7 วัน)</strong> ดูชั่วโมงว่างรายวันและคิวที่เช่าแล้ว ระบบคำนวณเวลารับคืนกล้องให้อัตโนมัติ (<strong>ส่งช้าได้ไม่เกิน 30 นาที • ค่าปรับแจ้งเตือน 100 บาท</strong>) และหลังจองเสร็จเลือกได้ว่าต้องการ <strong>เรียก Grab มารับกล้อง (ชำระค่าส่งกับไรเดอร์ปลายทางได้เลย)</strong> หรือ <strong>มารับเองที่จุดนัดรับ</strong>
+        </p>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <a href="#catalogSection" class="btn-pastel btn-rose">เลือกรุ่นกล้อง &amp; ดูคิวว่าง</a>
+          <a href="#paymentPreviewSection" class="btn-pastel">พรีวิวระบบสแกนจ่าย</a>
+          <a href="#mapBlueprintSection" class="btn-pastel">ดูแผนที่ &amp; แผนผังจุดรับกล้อง</a>
+          <a href="https://www.instagram.com/thebunny_cammy/" target="_blank" rel="noopener" class="btn-pastel">IG @thebunny_cammy</a>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 pastel-soft p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold text-sm">บัตรสะสมแต้มลูกค้า</span>
+          <span class="pill-rose">1–5 → ฟรีครั้งที่ 6</span>
+        </div>
+        <p class="text-xs text-[var(--muted)]">
+          เช่ารายวัน <strong>1 วันขึ้นไป</strong> รับ <strong>+1 แต้ม</strong> เมื่อแอดมินอนุมัติ ครบ <strong>5 แต้ม</strong> ใช้สิทธิ์เช่าฟรีในครั้งที่ 6 ได้เลย (เช่ารายชั่วโมงไม่นับแต้มสะสม)
+        </p>
+        <div id="heroStampRow" class="stamp-row"></div>
+        <button type="button" id="heroCheckStampsBtn" class="btn-pastel btn-sm w-full">
+          กรอกเบอร์โทรเพื่อเช็กแต้มสะสมของคุณ
+        </button>
+      </div>
+    </section>
+
+    <!-- Dedicated Live Payment System Preview Section -->
+    <section id="paymentPreviewSection" class="pastel-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h2 class="text-base font-bold">พรีวิวระบบชำระเงิน / สแกนจ่าย (Scan-to-Pay Live Preview)</h2>
+          <p class="text-xs text-[var(--muted)]">ทดลองคำนวณยอดโอนตามแพ็กเกจ โค้ดส่วนลด และสิทธิ์ฟรีครั้งที่ 6 พร้อมพรีวิว QR / เลขบัญชีและปุ่มคัดลอก</p>
+        </div>
+        <button type="button" id="openPaymentPreviewModalBtn" class="btn-pastel btn-rose btn-sm">เปิดหน้าต่างพรีวิวเต็มจอ</button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div class="lg:col-span-6 pastel-soft p-4 space-y-3 text-xs">
+          <div class="font-bold text-sm">1. เลือกจำลองแพ็กเกจ &amp; ส่วนลด</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block font-semibold mb-1">รุ่นกล้อง</label>
+              <select id="pvCamSelect" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)]"></select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">รูปแบบและระยะเวลา</label>
+              <select id="pvModeSelect" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+                <option value="hourly_1">รายชั่วโมง 1 ชม.</option>
+                <option value="hourly_3">รายชั่วโมง 3 ชม.</option>
+                <option value="hourly_5">รายชั่วโมง 5 ชม.</option>
+                <option value="daily_1" selected>รายวัน 1 วัน (+1 แต้ม)</option>
+                <option value="daily_2">รายวัน 2 วัน (+1 แต้ม)</option>
+                <option value="daily_3">รายวัน 3 วัน (+1 แต้ม)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2 items-center">
+            <input type="text" id="pvPromoInput" placeholder="โค้ดส่วนลด เช่น BUNNY50" class="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <button type="button" id="pvApplyPromoBtn" class="btn-pastel btn-sm btn-rose">ใช้โค้ด</button>
+            <label class="inline-flex items-center gap-1.5 font-semibold cursor-pointer bg-[var(--surface)] px-3 py-1.5 rounded-xl border border-[var(--line)]">
+              <input type="checkbox" id="pvFreeSixthCheck" />
+              <span>สิทธิ์ฟรีครั้งที่ 6 (฿0)</span>
+            </label>
+          </div>
+          <div id="pvPromoMsg" class="text-[var(--muted)]"></div>
+          <div id="pvCalcSummary" class="bg-[var(--surface)] p-3 rounded-xl border border-[var(--line)] space-y-1"></div>
+        </div>
+
+        <div class="lg:col-span-6 pastel-soft p-4 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-sm">2. หน้าตากล่องสแกนจ่ายที่ลูกค้าเห็นตอนจอง</span>
+            <span id="pvPayAmountBadge" class="pill-rose">ยอดโอน: ฿180</span>
+          </div>
+          <div id="pvPayCardRender" class="bg-[var(--surface)] p-3.5 rounded-2xl border border-[var(--rose)] grid grid-cols-1 sm:grid-cols-12 gap-3 items-center"></div>
+          <div class="text-[11px] text-[var(--muted)]">
+            * เมื่อจองจริง ลูกค้าจะต้องอัปโหลดสลิปโอนเงินพร้อมเอกสารยืนยันตัวตน 3 ขั้นตอน และสามารถเลือกเรียก Grab (ชำระค่าส่งกับไรเดอร์ปลายทาง) หรือมารับเองได้หลังจองเสร็จ
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pastel-card p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 class="font-bold text-base">ขั้นตอนการเช่ากล้องง่ายๆ ใน 4 ขั้นตอน</h2>
+        <span class="pill-rose pill-neutral">ยืนยันตัวตน 3 ขั้นตอน + สแกนจ่าย &amp; สลิป + ยอมรับกฎก่อนจอง</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div class="pastel-soft p-3.5 space-y-1">
+          <div class="font-bold text-[var(--rose-deep)]">ขั้นตอนที่ 1 • เลือกรุ่นและเวลา</div>
+          <div class="text-[var(--muted)]">เลือกวันที่ต้องการเช่า เช็กชั่วโมงว่างและคิวที่เช่าแล้ว แล้วกดเลือกรุ่นกล้องกับแพ็กเกจ</div>
+        </div>
+        <div class="pastel-soft p-3.5 space-y-1">
+          <div class="font-bold text-[var(--rose-deep)]">ขั้นตอนที่ 2 • สแกนจ่าย &amp; แนบเอกสาร 3 ข้อ</div>
+          <div class="text-[var(--muted)]">สแกน QR / โอนเงินตามยอด แล้วแนบรูปคู่บัตร บัตรแสดงตัวตน ไอจี/เฟซบุ๊กที่มีตัวตน พร้อมสลิป</div>
+        </div>
+        <div class="pastel-soft p-3.5 space-y-1">
+          <div class="font-bold text-[var(--rose-deep)]">ขั้นตอนที่ 3 • เลือกวิธีรับกล้อง</div>
+          <div class="text-[var(--muted)]">หลังยืนยันการจอง เลือกได้ว่าจะ <strong>เรียก Grab มารับ (ชำระค่าส่งกับไรเดอร์ปลายทางได้เลย)</strong> หรือ <strong>มารับเอง</strong></div>
+        </div>
+        <div class="pastel-soft p-3.5 space-y-1">
+          <div class="font-bold text-[var(--rose-deep)]">ขั้นตอนที่ 4 • รับและคืนตามเวลา</div>
+          <div class="text-[var(--muted)]">ระบบคำนวณเวลาคืนอัตโนมัติ ส่งช้าได้ไม่เกิน 30 นาที • ค่าปรับแจ้งเตือน 100 บาท</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="pastel-card p-4 flex flex-col justify-between gap-3">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-bold text-sm">การ์ดของขวัญวันเกิด</h2>
+            <span class="pill-rose">LINE @960njzha</span>
+          </div>
+          <p class="text-xs text-[var(--muted)]">
+            เดือนเกิดทัก LINE <strong>@960njzha</strong> เพื่อรับสิทธิ์/โค้ดโปรวันเกิด และสอบถามรายละเอียดกับแอดมินได้โดยตรง
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="https://line.me/R/ti/p/@960njzha" target="_blank" rel="noopener" class="btn-pastel btn-rose btn-sm">แอดไลน์ @960njzha</a>
+          <button type="button" id="copyLineBtn" class="btn-pastel btn-sm">คัดลอก @960njzha</button>
+        </div>
+      </div>
+
+      <div class="pastel-card p-4 flex flex-col justify-between gap-3">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-bold text-sm">เรียก Grab มารับกล้อง</h2>
+            <span class="pill-rose pill-neutral">ชำระค่าส่งกับไรเดอร์ได้เลย</span>
+          </div>
+          <p class="text-xs text-[var(--muted)]">
+            หลังจองเสร็จเลือกเรียก Grab มารับกล้องได้ทันที คัดลอกข้อมูลจุดรับร้าน ใส่ที่อยู่/หมุดปลายทางของคุณ และชำระค่าส่งกับไรเดอร์ปลายทางได้เลย
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="#mapBlueprintSection" class="btn-pastel btn-rose btn-sm">ดูพิกัด &amp; แผนผังจุดรับ</a>
+          <button type="button" id="copyShopGrabBtn" class="btn-pastel btn-sm">คัดลอกที่อยู่ &amp; หมุดร้าน</button>
+        </div>
+      </div>
+
+      <div class="pastel-card p-4 flex flex-col justify-between gap-3">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-bold text-sm">แกลเลอรีโทนภาพ</h2>
+            <span class="pill-rose pill-neutral">@thebunny_cammy</span>
+          </div>
+          <p class="text-xs text-[var(--muted)]">
+            ดูรูปตัวอย่างโทนสีจากกล้องแต่ละรุ่นได้ทั้งในแกลเลอรีของเว็บและบน Instagram <strong>@thebunny_cammy</strong>
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="#toneSection" class="btn-pastel btn-sm">โทนภาพในเว็บ</a>
+          <a href="https://www.instagram.com/thebunny_cammy/" target="_blank" rel="noopener" class="btn-pastel btn-sm">เปิดดูใน IG</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="catalogSection" class="space-y-4">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 class="text-lg font-bold">เลือกรุ่นกล้อง &amp; คิวที่เช่าแล้ว</h2>
+          <p class="text-xs text-[var(--muted)]">เลือกวันที่ต้องการเช่าเพื่อดูชั่วโมงว่างและคิวที่เช่าแล้วแบบเรียลไทม์</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <label class="text-xs font-semibold text-[var(--muted)]" for="queueDateInput">วันที่เช็กคิว:</label>
+          <input type="date" id="queueDateInput" class="px-3 py-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)] text-xs font-semibold" />
+          <button type="button" class="btn-pastel btn-sm filter-btn active btn-rose" data-filter="all">ทั้งหมด</button>
+          <button type="button" class="btn-pastel btn-sm filter-btn" data-filter="available">ว่าง</button>
+          <button type="button" class="btn-pastel btn-sm filter-btn" data-filter="booked">มีคิว/จองแล้ว</button>
+        </div>
+      </div>
+      <div id="cameraGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+    </section>
+
+    <section id="mapBlueprintSection" class="pastel-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h2 class="font-bold text-base">แผนที่ &amp; แผนผังจำลองจุดรับ-ส่งกล้อง</h2>
+          <p class="text-xs text-[var(--muted)]">ใช้สำหรับมารับกล้องเองที่จุดนัดรับ หรือปักหมุดให้ไรเดอร์ Grab มารับกล้อง</p>
+        </div>
+        <div id="mapActionButtons" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div class="lg:col-span-5 pastel-soft p-4 flex flex-col justify-between gap-3">
+          <div id="shopGrabSummary" class="text-xs space-y-1.5"></div>
+          <div id="googleMapContainer" class="rounded-2xl overflow-hidden border border-[var(--line)] bg-[var(--surface)]"></div>
+        </div>
+
+        <div class="lg:col-span-7 blueprint-stage flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="pill-rose">แผนผังจำลองจุดรับ-ส่งกล้อง</span>
+            <span id="blueprintZoneName" class="text-xs font-semibold text-[var(--muted)]"></span>
+          </div>
+          <div id="blueprintDiagramRender" class="w-full"></div>
+          <p id="blueprintRouteNote" class="text-xs text-[var(--muted)] bg-[var(--surface)]/95 p-3 rounded-xl border border-[var(--line)]"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="pastel-card p-5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h2 class="font-bold text-base">กฎในการเช่า (thebunny cammy)</h2>
+        <span class="pill-rose pill-neutral">ส่งช้าได้ไม่เกิน 30 นาที • ค่าปรับแจ้งเตือน 100 บาท</span>
+      </div>
+      <ol id="storefrontRulesOl" class="list-decimal pl-5 space-y-1.5 text-sm text-[var(--ink)]"></ol>
+    </section>
+
+    <section id="toneSection" class="space-y-4">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 class="text-lg font-bold">แกลเลอรีโทนภาพในเว็บ &amp; IG @thebunny_cammy</h2>
+          <p class="text-xs text-[var(--muted)]">รวมรูปตัวอย่างโทนสีจากกล้องแต่ละรุ่น กดดูทุกรูปของรุ่นนั้นหรือเปิด IG ร้านได้ทันที</p>
+        </div>
+        <a href="https://www.instagram.com/thebunny_cammy/" target="_blank" rel="noopener" class="btn-pastel btn-sm">
+          ดูโทนเพิ่มเติมใน IG @thebunny_cammy
+        </a>
+      </div>
+      <div id="toneGalleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+  </main>
+
+  <footer class="border-t border-[var(--line)] bg-[var(--surface)] py-5 mt-8">
+    <div class="max-w-6xl mx-auto px-4 flex items-center justify-between gap-3 flex-wrap text-xs text-[var(--muted)]">
+      <div>
+        <strong class="text-[var(--ink)]">thebunny cammy</strong> (@thebunny_cammy) • การ์ดวันเกิด &amp; สอบถาม LINE <strong class="text-[var(--ink)]">@960njzha</strong>
+      </div>
+      <div>ส่งช้าได้ไม่เกิน 30 นาที • ค่าปรับแจ้งเตือน 100 บาท • ใช้โค้ดส่วนลดได้ 1 โค้ด / การจอง</div>
+    </div>
+  </footer>
+
+  <!-- Payment Preview Modal -->
+  <div id="paymentPreviewModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="paymentPreviewModalHeading">
+    <div class="dialog-panel wide">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-4">
+        <div>
+          <h3 id="paymentPreviewModalHeading" class="font-bold text-lg">พรีวิวระบบการชำระเงิน &amp; สแกนจ่าย</h3>
+          <p class="text-xs text-[var(--muted)]">ตรวจสอบหน้าตากล่องสแกนจ่าย QR / เลขบัญชี ยอดสุทธิ และปุ่มคัดลอกข้อมูลโอนเงิน</p>
+        </div>
+        <button type="button" class="btn-pastel btn-sm" data-dismiss="paymentPreviewModal">ปิด</button>
+      </div>
+      <div id="paymentPreviewModalBody" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- Booking Modal -->
+  <div id="bookingModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="bookingModalHeading">
+    <div class="dialog-panel wide">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-4">
+        <div>
+          <h3 id="bookingModalHeading" class="font-bold text-lg">จองเช่ากล้อง</h3>
+          <p id="bookingModalSubheading" class="text-xs text-[var(--muted)]"></p>
+        </div>
+        <button type="button" class="btn-pastel btn-sm" data-dismiss="bookingModal">ปิด</button>
+      </div>
+
+      <form id="bookingForm" class="space-y-4">
+        <input type="hidden" id="bkCamId" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold mb-1">ชื่อ-นามสกุลผู้เช่า *</label>
+            <input type="text" id="bkName" required placeholder="กรอกชื่อ-นามสกุลจริง" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold mb-1">เบอร์โทรศัพท์ (ผูกแต้มสะสม &amp; เช็กสถานะ) *</label>
+            <input type="tel" id="bkPhoneInput" required placeholder="08x-xxx-xxxx" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm" />
+          </div>
+        </div>
+
+        <div class="pastel-soft p-4 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1">วันที่เริ่มรับกล้อง *</label>
+              <input type="date" id="bkDateInput" required class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">รูปแบบการเช่า *</label>
+              <select id="bkRentalMode" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm">
+                <option value="hourly">เช่ารายชั่วโมง (ไม่นับแต้มสะสม)</option>
+                <option value="daily">เช่ารายวัน 1 วันขึ้นไป (รับ +1 แต้มเมื่ออนุมัติ)</option>
+              </select>
+            </div>
+            <div>
+              <label id="bkPackageLabel" class="block text-xs font-semibold mb-1">เลือกแพ็กเกจ *</label>
+              <select id="bkPackageSelect" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm"></select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+              <label class="text-xs font-semibold">ชั่วโมงว่างของวันที่เลือก &amp; เลือกเวลาเริ่มเช่า *</label>
+              <span id="bkFreeHoursPill" class="pill-rose"></span>
+            </div>
+            <div id="bkTimeSlots" class="flex flex-wrap gap-1.5 mb-2"></div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <label for="bkStartTimeInput" class="text-xs text-[var(--muted)]">หรือระบุเวลาเริ่มเช่า:</label>
+              <input type="time" id="bkStartTimeInput" required class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs font-semibold" />
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-[var(--line)]">
+            <div class="text-xs font-bold mb-1.5">คิวที่เช่าแล้วของรุ่นนี้ในวันที่เลือก</div>
+            <div id="bkDayQueueBox" class="text-xs text-[var(--muted)] space-y-1"></div>
+          </div>
+
+          <div id="bkReturnCalculationBox" class="rounded-xl p-3 bg-[var(--surface)] border border-[var(--rose)] text-xs space-y-1"></div>
+        </div>
+
+        <div id="bkFreeSixthRow" class="hidden rounded-xl p-3 bg-[var(--surface-soft)] border border-[var(--rose-deep)]">
+          <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+            <input type="checkbox" id="bkFreeSixthCheckbox" />
+            <span>ใช้สิทธิ์เช่าฟรีครั้งที่ 6 (สะสมครบ 5 แต้มแล้ว ค่าเช่า ฿0 — ไม่ใช้ร่วมกับโค้ดส่วนลด)</span>
+          </label>
+        </div>
+
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label for="bkPromoCodeInput" class="text-xs font-semibold">โค้ดส่วนลด (ใช้ได้ 1 โค้ดต่อ 1 การจอง)</label>
+            <span class="pill-rose pill-neutral">จำกัด 1 โค้ด / การจอง</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <input type="text" id="bkPromoCodeInput" placeholder="กรอกโค้ดส่วนลด เช่น BUNNY50" class="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm" />
+            <button type="button" id="bkApplyPromoButton" class="btn-pastel btn-sm btn-rose">ใช้โค้ด</button>
+            <button type="button" id="bkClearPromoButton" class="btn-pastel btn-sm hidden">ล้างโค้ด</button>
+          </div>
+          <p id="bkPromoStatusText" class="text-xs text-[var(--muted)]"></p>
+        </div>
+
+        <div id="bkCostBreakdown" class="pastel-soft p-4 text-xs space-y-1.5"></div>
+
+        <!-- Prominent Scan-to-Pay / Payment Box -->
+        <div class="pastel-soft p-4 space-y-3 border-2 border-[var(--rose-deep)]">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="font-bold text-sm text-[var(--ink)]">📱 สแกนจ่าย / โอนเงินชำระค่าเช่า</div>
+            <span id="bkScanAmountPill" class="pill-rose">ยอดโอน: ฿0</span>
+          </div>
+          <div id="bkScanPayBox" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center bg-[var(--surface)] p-3.5 rounded-2xl border border-[var(--line)]"></div>
+        </div>
+
+        <div class="pastel-soft p-4 space-y-3">
+          <div class="font-bold text-xs">ยืนยันตัวตน 3 ขั้นตอน &amp; แนบสลิปโอนเงิน</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1">1. ถ่ายรูปคู่บัตรประชาชน *</label>
+              <input type="file" id="bkSelfieIdInput" accept="image/*" required class="w-full text-xs bg-[var(--surface)] p-2 rounded-xl border border-[var(--line)]" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">2. บัตรประชาชนหรือบัตรแสดงตัวตน *</label>
+              <input type="file" id="bkIdCardInput" accept="image/*" required class="w-full text-xs bg-[var(--surface)] p-2 rounded-xl border border-[var(--line)]" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1">3. ไอจีหรือเฟซบุ๊กที่ใช้งานและล็อกอินอยู่มีตัวตน *</label>
+              <input type="text" id="bkSocialInput" required placeholder="ลิงก์หรือชื่อ IG / Facebook ที่ใช้งานจริง" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">อัปโหลดสลิปโอนเงิน *</label>
+              <input type="file" id="bkSlipInput" accept="image/*" required class="w-full text-xs bg-[var(--surface)] p-2 rounded-xl border border-[var(--line)]" />
+            </div>
+          </div>
+
+          <label class="flex items-start gap-2 text-xs cursor-pointer bg-[var(--surface)] p-2.5 rounded-xl border border-[var(--line)]">
+            <input type="checkbox" id="bkSocialConfirmCheckbox" required class="mt-0.5" />
+            <span>ยืนยันว่าบัญชี IG หรือ Facebook ด้านบนเป็นบัญชีจริงที่กำลังล็อกอินใช้งานอยู่และมีตัวตนตรวจสอบได้</span>
+          </label>
+        </div>
+
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="font-bold text-xs">กฎในการเช่า</div>
+          <ol id="bookingModalRulesOl" class="list-decimal pl-5 space-y-1 text-xs"></ol>
+          <label class="flex items-start gap-2 text-xs font-semibold cursor-pointer bg-[var(--surface)] p-2.5 rounded-xl border border-[var(--line)]">
+            <input type="checkbox" id="bkAcceptRulesCheckbox" required class="mt-0.5" />
+            <span>ฉันอ่านและยอมรับกฎในการเช่าของร้าน thebunny cammy ครบถ้วนแล้ว</span>
+          </label>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn-pastel" data-dismiss="bookingModal">ยกเลิก</button>
+          <button type="submit" class="btn-pastel btn-rose">ยืนยันการจอง &amp; เลือกวิธีรับกล้อง</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Post-Booking Delivery Choice Modal -->
+  <div id="handoffModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="handoffModalHeading">
+    <div class="dialog-panel wide">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-4">
+        <div>
+          <h3 id="handoffModalHeading" class="font-bold text-lg">จองสำเร็จ! เลือกวิธีรับกล้องของคุณ</h3>
+          <p id="handoffModalSubheading" class="text-xs text-[var(--muted)]"></p>
+        </div>
+        <button type="button" class="btn-pastel btn-sm" data-dismiss="handoffModal">เสร็จสิ้น</button>
+      </div>
+      <div id="handoffModalBody" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- Customer Lookup Modal -->
+  <div id="lookupModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="lookupModalHeading">
+    <div class="dialog-panel wide">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-4">
+        <h3 id="lookupModalHeading" class="font-bold text-base">เช็กสถานะการจอง • แต้มสะสม • เลือกวิธีรับกล้อง</h3>
+        <button type="button" class="btn-pastel btn-sm" data-dismiss="lookupModal">ปิด</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+        <div>
+          <label class="block text-xs font-semibold mb-1">รหัสการจอง (เช่น BC-1234)</label>
+          <input type="text" id="lookupCodeField" placeholder="BC-..." class="w-full px-3 py-2 rounded-xl border border-[var(--line)] text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">เบอร์โทรศัพท์ผู้เช่า</label>
+          <input type="tel" id="lookupPhoneField" placeholder="08x-xxx-xxxx" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] text-sm" />
+        </div>
+      </div>
+
+      <button type="button" id="searchLookupBtn" class="btn-pastel btn-rose btn-sm mb-4">ค้นหาข้อมูล</button>
+      <div id="lookupResultsContainer" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- Tone Gallery Preview Modal -->
+  <div id="toneModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="toneModalHeading">
+    <div class="dialog-panel wide">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-4">
+        <h3 id="toneModalHeading" class="font-bold text-base">ตัวอย่างโทนภาพ</h3>
+        <button type="button" class="btn-pastel btn-sm" data-dismiss="toneModal">ปิด</button>
+      </div>
+      <div id="toneModalGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </div>
+  </div>
+
+  <!-- Hidden Admin Password Modal -->
+  <div id="adminLoginModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="adminLoginHeading">
+    <div class="dialog-panel max-w-md">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-4">
+        <h3 id="adminLoginHeading" class="font-bold text-base">เข้าสู่ระบบแอดมิน</h3>
+        <button type="button" class="btn-pastel btn-sm" data-dismiss="adminLoginModal">ปิด</button>
+      </div>
+      <form id="adminLoginForm" class="space-y-3">
+        <p class="text-xs text-[var(--muted)]">กรอกรหัสผ่านเจ้าของร้าน <strong>thebunny cammy</strong> เพื่อเปิดหน้าจัดการหลังบ้าน</p>
+        <div>
+          <label class="block text-xs font-semibold mb-1">รหัสผ่านแอดมิน</label>
+          <input type="password" id="adminPasswordInput" required placeholder="กรอกรหัสผ่าน" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] text-sm" />
+        </div>
+        <div id="adminPasswordError" class="hidden text-xs font-semibold text-[var(--danger)] bg-[var(--danger-bg)] p-2.5 rounded-xl">
+          รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้งครับ
+        </div>
+        <button type="submit" class="btn-pastel btn-rose w-full">เข้าสู่หลังบ้านแอดมิน</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Owner Admin Dashboard Modal -->
+  <div id="adminDashboardModal" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="adminDashboardHeading">
+    <div class="dialog-panel wide">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b border-[var(--line)] mb-3 flex-wrap">
+        <div>
+          <h3 id="adminDashboardHeading" class="font-bold text-base">หลังบ้านแอดมิน • thebunny cammy (Cloud Sync)</h3>
+          <p id="adminSyncMetaText" class="text-xs text-[var(--muted)]">เชื่อมต่อ Firebase Realtime Database แล้ว</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" id="adminSyncPublishBtn" class="btn-pastel btn-rose btn-sm">
+            อัปเดตหน้าร้าน (ลูกค้าเห็นทันที)
+          </button>
+          <button type="button" class="btn-pastel btn-sm" data-dismiss="adminDashboardModal">ปิด</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-1.5 pb-3 border-b border-[var(--line)] mb-4">
+        <button type="button" class="btn-pastel btn-sm admin-tab btn-rose" data-tab="bookings">รายการจอง &amp; คิวเช่า</button>
+        <button type="button" class="btn-pastel btn-sm admin-tab" data-tab="cameras">จัดการกล้อง &amp; โทนภาพ</button>
+        <button type="button" class="btn-pastel btn-sm admin-tab" data-tab="promos">โค้ดส่วนลด &amp; แต้มลูกค้า</button>
+        <button type="button" class="btn-pastel btn-sm admin-tab" data-tab="rulesMap">กฎการเช่า • สแกนจ่าย • แผนที่</button>
+        <button type="button" class="btn-pastel btn-sm admin-tab" data-tab="cloudSync">ตั้งค่า Cloud Sync</button>
+      </div>
+
+      <div id="tab-bookings" class="admin-tab-panel space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-xs font-bold">รายการจองทั้งหมดจากลูกค้า</span>
+          <button type="button" id="adminReloadBookingsBtn" class="btn-pastel btn-sm">โหลดรายการจองล่าสุด</button>
+        </div>
+        <div id="adminBookingsContainer" class="space-y-2.5 text-xs"></div>
+      </div>
+
+      <div id="tab-cameras" class="admin-tab-panel hidden space-y-4">
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">แก้ไขข้อความหน้าหลัก (Hero Banner)</div>
+          <input type="text" id="admHeroTitle" class="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" placeholder="หัวข้อหลักหน้าร้าน" />
+          <input type="text" id="admHeroSub" class="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" placeholder="คำอธิบายหน้าร้าน" />
+        </div>
+
+        <div id="adminCameraList" class="space-y-3"></div>
+
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">+ เพิ่มรุ่นกล้องใหม่</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <input type="text" id="newCamName" placeholder="ชื่อรุ่น เช่น Canon IXUS 185" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="text" id="newCamTag" placeholder="โทนสีสั้นๆ เช่น โทนละมุนผิวอมชมพู" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="number" id="newCamHourly" placeholder="ราคาเริ่มต้น/ชม. (บาท) เช่น 50" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="number" id="newCamDaily" placeholder="ราคาเช่า/วัน (บาท) เช่น 180" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="text" id="newCamImg" placeholder="ลิงก์รูปกล้อง (เว้นว่างได้)" class="sm:col-span-2 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+          </div>
+          <button type="button" id="addNewCamBtn" class="btn-pastel btn-sm btn-rose">+ เพิ่มกล้องเข้าลิสต์</button>
+        </div>
+      </div>
+
+      <div id="tab-promos" class="admin-tab-panel hidden space-y-4">
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">จัดการโค้ดส่วนลด (ใช้ได้ 1 โค้ดต่อการจอง)</div>
+          <div id="adminPromoList" class="space-y-1.5 text-xs"></div>
+          <div class="flex flex-wrap gap-2 pt-2">
+            <input type="text" id="newPromoCode" placeholder="รหัสโค้ด เช่น BUNNY50" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+            <input type="number" id="newPromoDiscount" placeholder="ส่วนลด (บาท)" class="w-28 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+            <button type="button" id="addPromoBtn" class="btn-pastel btn-sm btn-rose">+ เพิ่มโค้ด</button>
+          </div>
+        </div>
+
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">จัดการแต้มสะสมลูกค้า (1–5 → ฟรีครั้งที่ 6)</div>
+          <div class="flex flex-wrap gap-2">
+            <input type="tel" id="admStampPhone" placeholder="เบอร์โทรลูกค้า" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+            <input type="number" id="admStampCount" min="0" max="5" placeholder="จำนวนแต้ม (0-5)" class="w-32 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+            <button type="button" id="saveStampBtn" class="btn-pastel btn-sm btn-rose">บันทึกแต้มลูกค้า</button>
+          </div>
+          <div id="adminStampList" class="text-xs text-[var(--muted)] pt-1"></div>
+        </div>
+      </div>
+
+      <div id="tab-rulesMap" class="admin-tab-panel hidden space-y-4">
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">📱 ตั้งค่าระบบสแกนจ่าย / บัญชีรับเงิน</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <input type="text" id="admBankName" placeholder="ธนาคาร / พร้อมเพย์ เช่น พร้อมเพย์ หรือ กสิกรไทย" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="text" id="admAccountNo" placeholder="เลขบัญชี / เบอร์พร้อมเพย์" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="text" id="admAccountHolder" placeholder="ชื่อบัญชีผู้รับเงิน" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="text" id="admQrImageUrl" placeholder="ลิงก์รูป QR Code สแกนจ่าย (ถ้ามี)" class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+          </div>
+        </div>
+
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">แก้ไขกฎในการเช่า (แสดงทั้งหน้าแรกและหน้ายืนยันการจอง)</div>
+          <textarea id="admRulesTextarea" rows="5" class="w-full p-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" placeholder="พิมพ์กฎบรรทัดละ 1 ข้อ"></textarea>
+        </div>
+
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="text-xs font-bold">ตั้งค่าจุดนัดรับร้าน &amp; พิกัด Grab</div>
+          <input type="text" id="admShopName" placeholder="ชื่อจุดนัดรับร้าน" class="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+          <input type="text" id="admShopAddress" placeholder="ที่อยู่ / จุดสังเกตสำหรับไรเดอร์ Grab" class="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+          <input type="text" id="admShopMapUrl" placeholder="ลิงก์ Google Maps ร้าน" class="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+          <input type="text" id="admBlueprintNote" placeholder="คำอธิบายแผนผังเส้นทางรับ-ส่ง" class="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs" />
+        </div>
+      </div>
+
+      <div id="tab-cloudSync" class="admin-tab-panel hidden space-y-3">
+        <div class="pastel-soft p-4 space-y-2 text-xs">
+          <div class="font-bold text-sm">ตั้งค่า Cloud Sync (Firebase Realtime Database)</div>
+          <p class="text-[var(--muted)]">ระบบผูกกับฐานข้อมูล <strong>thebunny-cammy-korat</strong> ให้เรียบร้อยแล้ว ทุกครั้งที่กดปุ่ม <strong>"อัปเดตหน้าร้าน (ลูกค้าเห็นทันที)"</strong> ข้อมูลจะซิงก์ขึ้นคลาวด์ทันที</p>
+          <label class="block font-semibold pt-1">Firebase Realtime Database URL:</label>
+          <input type="text" id="admFirebaseUrl" class="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] text-xs font-mono" value="https://thebunny-cammy-korat-default-rtdb.asia-southeast1.firebasedatabase.app" />
+          <div class="flex gap-2 pt-2">
+            <button type="button" id="saveFbUrlBtn" class="btn-pastel btn-sm btn-rose">บันทึก URL &amp; ซิงก์ทันที</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_FIREBASE_URL = "https://thebunny-cammy-korat-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const ADMIN_PASSWORD = "yadaadmin221133";
+
+    const DEFAULT_STATE = {
+      rev: 1,
+      heroTitle: "เก็บมูดละมุนทุกโมเมนต์กับกล้องดิจิทัลโทนเกาหลีมินิมอล",
+      heroSubtitle: "เช่าได้ทั้ง รายชั่วโมง (1–7 ชม.) และ รายวัน (1–7 วัน) ดูชั่วโมงว่างรายวันและคิวที่เช่าแล้ว ระบบคำนวณเวลารับคืนกล้องให้อัตโนมัติ (ส่งช้าได้ไม่เกิน 30 นาที • ค่าปรับแจ้งเตือน 100 บาท) และหลังจองเสร็จเลือกได้ว่าต้องการ เรียก Grab มารับกล้อง (ชำระค่าส่งกับไรเดอร์ปลายทางได้เลย) หรือ มารับเองที่จุดนัดรับ",
+      paymentInfo: {
+        bankName: "พร้อมเพย์ / โอนบัญชีร้าน",
+        accountNo: "08X-XXX-XXXX (ตั้งค่าได้ที่หลังบ้านแอดมิน)",
+        accountHolder: "thebunny cammy",
+        qrImageUrl: ""
+      },
+      cameras: [
+        {
+          id: "ixus130",
+          name: "Canon IXUS 130 (Pink / Silver)",
+          tag: "โทนฟิล์มละมุน ผิวขาวอมชมพู เปิดแฟลชสวยฉ่ำ",
+          hourlyRate: 50,
+          dailyRate: 180,
+          status: "available",
+          img: "",
+          tones: [
+            { title: "โทนแฟลชกลางคืนผิวฉ่ำ", desc: "เปิดแฟลชถ่ายคนผิวเนียนอมชมพู ไม่ติดเหลือง", bg: "linear-gradient(135deg,#F7D6DF,#FBECE8)" },
+            { title: "โทนคาเฟ่แสงธรรมชาติ", desc: "สีละมุนนุ่มนวลสไตล์กล้องคอมแพคยุค 2010", bg: "linear-gradient(135deg,#F3E1D8,#FAF4F0)" }
+          ]
+        },
+        {
+          id: "ixus160",
+          name: "Canon IXUS 160 (Silver)",
+          tag: "โทนเกาหลีคลีนๆ คมชัด ถ่ายกลางวันและเปิดแฟลชปัง",
+          hourlyRate: 45,
+          dailyRate: 170,
+          status: "available",
+          img: "",
+          tones: [
+            { title: "โทนคลีนมินิมอล", desc: "สีใสเป็นธรรมชาติ เหมาะกับถ่ายคาเฟ่และทะเล", bg: "linear-gradient(135deg,#E6EEF5,#F9F5F6)" }
+          ]
+        },
+        {
+          id: "ixus220",
+          name: "Canon IXUS 220 HS",
+          tag: "รุ่นฮิตโทนอุ่นละมุน ถ่ายคนสวยมาก ไม่ต้องแต่งเพิ่ม",
+          hourlyRate: 55,
+          dailyRate: 200,
+          status: "available",
+          img: "",
+          tones: [
+            { title: "โทนอุ่นละมุนพาสเทล", desc: "เก็บรายละเอียดผิวสวย แม้แสงน้อย", bg: "linear-gradient(135deg,#F5DFD6,#F7EFEF)" }
+          ]
+        }
+      ],
+      promos: [
+        { code: "BUNNY50", discount: 50 },
+        { code: "BDAY50", discount: 50 }
+      ],
+      stamps: {},
+      rules: [
+        "ยืนยันตัวตนครบ 3 ขั้นตอน: 1) รูปถ่ายคู่บัตรประชาชน 2) บัตรประชาชน/บัตรแสดงตัวตน 3) บัญชี IG หรือ Facebook ที่มีตัวตนและล็อกอินใช้งานจริง",
+        "ส่งคืนกล้องตามเวลาที่ระบบคำนวณไว้ (ส่งช้าได้ไม่เกิน 30 นาที • เกินกำหนดมีค่าปรับแจ้งเตือน 100 บาท)",
+        "ห้ามทำกล้องตกกระแทก โดนน้ำ หรือแกะชิ้นส่วน หากเกิดความเสียหายผู้เช่าต้องรับผิดชอบค่าซ่อมตามจริง",
+        "เช่ารายวัน 1 วันขึ้นไปรับ +1 แต้มเมื่อแอดมินอนุมัติ ครบ 5 แต้มใช้สิทธิ์เช่าฟรีในครั้งที่ 6 (เช่ารายชั่วโมงไม่นับแต้ม)"
+      ],
+      shopLocation: {
+        name: "จุดนัดรับ thebunny cammy (ตัวเมืองนครราชสีมา)",
+        address: "ตัวเมืองนครราชสีมา (ทัก LINE @960njzha เพื่อรับพิกัดหมุดปัก Grab ตรงจุด)",
+        mapUrl: "https://maps.google.com/?q=Nakhon+Ratchasima",
+        blueprintNote: "จุดนัดรับอยู่ติดถนนหลัก รถยนต์และไรเดอร์ Grab สามารถจอดรับ-ส่งหน้าจุดนัดรับได้สะดวก"
+      }
+    };
+
+    let state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+    let bookings = [];
+    let currentFilter = "all";
+    let appliedPromo = null;
+    let pvPromo = null;
+
+    function getFirebaseUrl() {
+      return (localStorage.getItem("thebunny_fb_url") || DEFAULT_FIREBASE_URL).replace(/\/$/, "");
+    }
+
+    function showNotice(msg) {
+      const b = document.getElementById("noticeBanner");
+      document.getElementById("noticeBannerText").textContent = msg;
+      b.classList.remove("hidden");
+      setTimeout(() => b.classList.add("hidden"), 5000);
+    }
+
+    function todayISO() {
+      return new Date().toISOString().split("T")[0];
+    }
+
+    function openModal(id) { document.getElementById(id).classList.add("open"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+    function buildScanPayHTML(finalPrice) {
+      const pay = state.paymentInfo || DEFAULT_STATE.paymentInfo;
+      const qrVisual = pay.qrImageUrl
+        ? `<img src="${pay.qrImageUrl}" alt="QR Code สแกนจ่าย" class="w-32 h-32 object-contain rounded-xl border border-[var(--line)] mx-auto bg-white p-1" onerror="this.outerHTML='<div class=\\'w-32 h-32 rounded-xl border border-dashed border-[var(--rose-deep)] flex flex-col items-center justify-center text-xs text-[var(--muted)] mx-auto\\'>QR สแกนจ่าย</div>'" />`
+        : `<div class="w-32 h-32 rounded-xl border border-dashed border-[var(--rose-deep)] bg-[var(--surface-soft)] flex flex-col items-center justify-center text-center p-2 mx-auto">
+             <span class="text-2xl">📲</span>
+             <span class="text-[11px] font-bold text-[var(--ink)] mt-1">QR พร้อมเพย์ / สแกนจ่าย</span>
+             <span class="text-[10px] text-[var(--muted)]">ยอดโอน ฿${finalPrice}</span>
+           </div>`;
+
+      return `
+        <div class="sm:col-span-4">${qrVisual}</div>
+        <div class="sm:col-span-8 space-y-1.5 text-xs">
+          <div class="font-bold text-sm text-[var(--ink)]">${pay.bankName || "พร้อมเพย์ / โอนบัญชีร้าน"}</div>
+          <div>เลขที่ / พร้อมเพย์: <strong class="text-[var(--rose-deep)]">${pay.accountNo || "-"}</strong></div>
+          <div>ชื่อบัญชี: <strong>${pay.accountHolder || "thebunny cammy"}</strong></div>
+          <div>ยอดชำระค่าเช่า: <strong class="text-sm text-[var(--ok)]">฿${finalPrice}</strong></div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" class="btn-pastel btn-sm btn-rose" onclick="copyPaymentAccount()">คัดลอกเลขบัญชี</button>
+            <a href="https://line.me/R/ti/p/@960njzha" target="_blank" rel="noopener" class="btn-pastel btn-sm">ทัก LINE @960njzha</a>
+          </div>
+        </div>
+      `;
+    }
+
+    function copyPaymentAccount() {
+      const pay = state.paymentInfo || DEFAULT_STATE.paymentInfo;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pay.accountNo || "").catch(() => {});
+      }
+      showNotice("คัดลอกเลขบัญชี / พร้อมเพย์เรียบร้อยแล้ว");
+    }
+
+    function populatePaymentPreviewControls() {
+      const camSel = document.getElementById("pvCamSelect");
+      const currentVal = camSel.value;
+      camSel.innerHTML = state.cameras.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+      if (currentVal && state.cameras.some(c => c.id === currentVal)) {
+        camSel.value = currentVal;
+      }
+      updatePaymentPreview();
+    }
+
+    function updatePaymentPreview() {
+      const camId = document.getElementById("pvCamSelect").value || (state.cameras[0] && state.cameras[0].id);
+      const cam = state.cameras.find(c => c.id === camId) || state.cameras[0];
+      if (!cam) return;
+
+      const modeSpec = document.getElementById("pvModeSelect").value || "daily_1";
+      const [kind, numStr] = modeSpec.split("_");
+      const units = Number(numStr) || 1;
+      const basePrice = kind === "hourly" ? cam.hourlyRate * units : cam.dailyRate * units;
+
+      const isFreeSixth = document.getElementById("pvFreeSixthCheck").checked;
+      let discount = 0;
+      let finalPrice = basePrice;
+      if (isFreeSixth) {
+        finalPrice = 0;
+      } else if (pvPromo) {
+        discount = Math.min(basePrice, pvPromo.discount);
+        finalPrice = Math.max(0, basePrice - discount);
+      }
+
+      document.getElementById("pvCalcSummary").innerHTML = `
+        <div class="flex justify-between"><span>รุ่น:</span><strong>${cam.name}</strong></div>
+        <div class="flex justify-between"><span>แพ็กเกจ (${units} ${kind === "hourly" ? "ชั่วโมง" : "วัน"}):</span><strong>฿${basePrice}</strong></div>
+        ${isFreeSixth ? `<div class="flex justify-between text-[var(--ok)]"><span>สิทธิ์เช่าฟรีครั้งที่ 6:</span><strong>-฿${basePrice}</strong></div>` : ""}
+        ${(!isFreeSixth && pvPromo) ? `<div class="flex justify-between text-[var(--ok)]"><span>โค้ด ${pvPromo.code}:</span><strong>-฿${discount}</strong></div>` : ""}
+        <div class="flex justify-between text-sm pt-1 border-t border-[var(--line)]"><span>ยอดสแกนจ่ายสุทธิ:</span><strong class="text-[var(--rose-deep)]">฿${finalPrice}</strong></div>
+      `;
+
+      document.getElementById("pvPayAmountBadge").textContent = `ยอดโอน: ฿${finalPrice}`;
+      document.getElementById("pvPayCardRender").innerHTML = buildScanPayHTML(finalPrice);
+
+      document.getElementById("paymentPreviewModalBody").innerHTML = `
+        <div class="pastel-soft p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="font-bold text-sm">ตัวอย่างกล่องสแกนจ่าย (ยอดสุทธิ ฿${finalPrice})</div>
+            <button type="button" class="btn-pastel btn-sm btn-rose" onclick="closeModal('paymentPreviewModal');openBookingModal('${cam.id}')">
+              จองรุ่นนี้พร้อมชำระเงินจริง
+            </button>
+          </div>
+          <div class="bg-[var(--surface)] p-4 rounded-2xl border border-[var(--rose)] grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+            ${buildScanPayHTML(finalPrice)}
+          </div>
+        </div>
+      `;
+    }
+
+    async function syncFromCloud() {
+      const url = getFirebaseUrl();
+      const badge = document.getElementById("storeSyncBadge");
+      try {
+        const [storeRes, bookRes] = await Promise.all([
+          fetch(`${url}/store.json`),
+          fetch(`${url}/bookings.json`)
+        ]);
+        const storeJson = await storeRes.json();
+        const bookJson = await bookRes.json();
+
+        if (storeJson && Array.isArray(storeJson.cameras)) {
+          state = {
+            ...DEFAULT_STATE,
+            ...storeJson,
+            paymentInfo: { ...DEFAULT_STATE.paymentInfo, ...(storeJson.paymentInfo || {}) },
+            shopLocation: { ...DEFAULT_STATE.shopLocation, ...(storeJson.shopLocation || {}) }
+          };
+        }
+        bookings = bookJson ? Object.keys(bookJson).map(k => ({ _key: k, ...bookJson[k] })) : [];
+
+        badge.textContent = `ซิงก์แล้ว • Rev #${state.rev || 1}`;
+        badge.className = "px-3 py-1 rounded-full text-xs font-semibold bg-[var(--ok-bg)] text-[var(--ok)] border border-[#C6E5D5]";
+      } catch (err) {
+        badge.textContent = "พรีวิวพร้อมใช้งาน (โหมดออฟไลน์/ทดสอบ)";
+        badge.className = "px-3 py-1 rounded-full text-xs font-semibold bg-[var(--warn-bg)] text-[var(--warn)] border border-[#F3D5D8]";
+      }
+      renderAll();
+    }
+
+    async function pushStoreToCloud() {
+      const url = getFirebaseUrl();
+      state.rev = (state.rev || 1) + 1;
+      const res = await fetch(`${url}/store.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(state)
+      });
+      if (!res.ok) throw new Error("Firebase PUT failed");
+      document.getElementById("storeSyncBadge").textContent = `ซิงก์แล้ว • Rev #${state.rev}`;
+      renderAll();
+    }
+
+    function renderAll() {
+      document.getElementById("heroTitleText").textContent = state.heroTitle;
+      document.getElementById("heroSubtitleText").innerHTML = state.heroSubtitle;
+      renderStamps("heroStampRow", 0);
+      populatePaymentPreviewControls();
+      renderCameras();
+      renderMapAndBlueprint();
+      renderRules();
+      renderToneGallery();
+    }
+
+    function renderStamps(containerId, count) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      let html = "";
+      for (let i = 1; i <= 5; i++) {
+        const filled = i <= count;
+        html += `<div class="stamp-box ${filled ? 'filled' : ''}">${filled ? '🐰✓' : i}</div>`;
+      }
+      html += `<div class="stamp-box sixth">ฟรี #6</div>`;
+      el.innerHTML = html;
+    }
+
+    function getCameraBookingsForDate(camId, dateStr) {
+      return bookings.filter(b => b.camId === camId && b.date === dateStr && b.status !== "cancelled");
+    }
+
+    function renderCameras() {
+      const grid = document.getElementById("cameraGrid");
+      const qDate = document.getElementById("queueDateInput").value || todayISO();
+      grid.innerHTML = "";
+
+      state.cameras.forEach(cam => {
+        const dayBooks = getCameraBookingsForDate(cam.id, qDate);
+        const isForceBusy = cam.status === "rented";
+        const hasBookings = isForceBusy || dayBooks.length > 0;
+
+        if (currentFilter === "available" && hasBookings) return;
+        if (currentFilter === "booked" && !hasBookings) return;
+
+        const queueSummary = dayBooks.length > 0
+          ? dayBooks.map(b => `${b.startTime}–${b.returnTime} (${b.packageLabel})`).join(", ")
+          : (isForceBusy ? "แอดมินปิดรับคิวชั่วคราว" : "ว่างทุกช่วงเวลา");
+
+        const imgBlock = cam.img
+          ? `<img src="${cam.img}" alt="${cam.name}" class="w-full h-44 object-cover rounded-2xl border border-[var(--line)]" onerror="this.style.display='none'" />`
+          : `<div class="w-full h-36 rounded-2xl bg-[var(--surface-soft)] border border-[var(--line)] flex flex-col items-center justify-center text-[var(--rose-deep)]">
+              <span class="text-2xl">📷</span>
+              <span class="text-xs font-semibold mt-1">${cam.name}</span>
+             </div>`;
+
+        grid.innerHTML += `
+          <article class="pastel-card p-4 flex flex-col justify-between gap-3">
+            <div class="space-y-2.5">
+              ${imgBlock}
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="font-bold text-base text-[var(--ink)]">${cam.name}</h3>
+                  <p class="text-xs text-[var(--muted)]">${cam.tag}</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${hasBookings ? 'bg-[var(--warn-bg)] text-[var(--warn)]' : 'bg-[var(--ok-bg)] text-[var(--ok)]'}">
+                  ${hasBookings ? 'มีคิว/ติดเช่า' : 'ว่างพร้อมเช่า'}
+                </span>
+              </div>
+
+              <div class="flex flex-wrap gap-2 text-xs">
+                <span class="pill-rose">รายชั่วโมงเริ่มต้น ฿${cam.hourlyRate}/ชม.</span>
+                <span class="pill-rose pill-neutral">รายวัน ฿${cam.dailyRate}/วัน</span>
+              </div>
+
+              <div class="pastel-soft p-2.5 text-xs">
+                <div class="font-semibold text-[var(--ink)]">คิววันที่ ${qDate}:</div>
+                <div class="text-[var(--muted)]">${queueSummary}</div>
+              </div>
+            </div>
+
+            <div class="flex gap-2 pt-1">
+              <button type="button" class="btn-pastel btn-rose flex-1" onclick="openBookingModal('${cam.id}')">จองรุ่นนี้</button>
+              <button type="button" class="btn-pastel" onclick="openTonePreview('${cam.id}')">ดูโทนภาพ</button>
+            </div>
+          </article>
+        `;
+      });
+
+      if (!grid.innerHTML) {
+        grid.innerHTML = `<div class="pastel-card p-6 text-center text-sm text-[var(--muted)] col-span-full">ไม่พบกล้องในหมวดที่เลือกสำหรับวันที่ ${qDate}</div>`;
+      }
+    }
+
+    function renderMapAndBlueprint() {
+      const loc = state.shopLocation || DEFAULT_STATE.shopLocation;
+      document.getElementById("mapActionButtons").innerHTML = `
+        <a href="${loc.mapUrl}" target="_blank" rel="noopener" class="btn-pastel btn-rose btn-sm">เปิดใน Google Maps</a>
+        <button type="button" class="btn-pastel btn-sm" onclick="copyShopAddress()">คัดลอกที่อยู่ให้ Grab</button>
+      `;
+      document.getElementById("shopGrabSummary").innerHTML = `
+        <div class="font-bold text-sm text-[var(--ink)]">📍 ${loc.name}</div>
+        <div class="text-[var(--muted)]">${loc.address}</div>
+        <div class="text-[var(--rose-deep)] font-semibold pt-1">• เรียก Grab Express / GrabCar มารับได้ (ชำระค่าส่งกับไรเดอร์ปลายทาง)</div>
+      `;
+      document.getElementById("googleMapContainer").innerHTML = `
+        <div class="p-4 text-center space-y-2">
+          <div class="text-xs font-semibold text-[var(--ink)]">พิกัดนัดรับ-ส่งกล้อง thebunny cammy</div>
+          <a href="${loc.mapUrl}" target="_blank" rel="noopener" class="btn-pastel btn-sm btn-rose">กดเปิดแผนที่นำทาง</a>
+        </div>
+      `;
+      document.getElementById("blueprintZoneName").textContent = loc.name;
+      document.getElementById("blueprintRouteNote").textContent = loc.blueprintNote;
+      document.getElementById("blueprintDiagramRender").innerHTML = `
+        <svg viewBox="0 0 460 150" class="w-full h-auto" xmlns="http://www.w3.org/2000/svg">
+          <rect x="10" y="95" width="440" height="36" rx="10" fill="#F3D5D8" stroke="#C68389" stroke-width="1.5"/>
+          <text x="230" y="117" text-anchor="middle" font-size="11" font-weight="700" fill="#2A272A">ถนนหลัก / จุดจอดรับ-ส่ง Grab Express &amp; รถส่วนตัว</text>
+          <rect x="40" y="22" width="160" height="54" rx="14" fill="#FFFDFC" stroke="#C68389" stroke-width="1.5"/>
+          <text x="120" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#2A272A">🐰 จุดรับกล้อง thebunny cammy</text>
+          <text x="120" y="62" text-anchor="middle" font-size="10" fill="#6E676E">เช็กอุปกรณ์ &amp; เทสต์แฟลชก่อนรับ</text>
+          <rect x="260" y="22" width="160" height="54" rx="14" fill="#E7F5EE" stroke="#297A57" stroke-width="1.5"/>
+          <text x="340" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="#297A57">🛵 จุดปักหมุดไรเดอร์ Grab</text>
+          <text x="340" y="62" text-anchor="middle" font-size="10" fill="#297A57">ชำระค่าส่งกับไรเดอร์ปลายทาง</text>
+          <path d="M120 76 L120 95 M340 76 L340 95" stroke="#2A272A" stroke-width="1.5" stroke-dasharray="4 3"/>
+        </svg>
+      `;
+    }
+
+    function renderRules() {
+      const rules = state.rules || DEFAULT_STATE.rules;
+      const html = rules.map(r => `<li>${r}</li>`).join("");
+      document.getElementById("storefrontRulesOl").innerHTML = html;
+      document.getElementById("bookingModalRulesOl").innerHTML = html;
+    }
+
+    function renderToneGallery() {
+      const grid = document.getElementById("toneGalleryGrid");
+      grid.innerHTML = "";
+      state.cameras.forEach(cam => {
+        const firstTone = (cam.tones && cam.tones[0]) || { title: cam.tag, desc: "โทนภาพจากรุ่น " + cam.name, bg: "linear-gradient(135deg,#F3D5D8,#FAF7F5)" };
+        grid.innerHTML += `
+          <div class="pastel-card p-4 flex flex-col justify-between gap-3">
+            <div class="space-y-2">
+              <div class="h-32 rounded-2xl border border-[var(--line)] p-3 flex flex-col justify-end" style="background:${firstTone.bg};">
+                <span class="pill-rose w-fit">${cam.name}</span>
+              </div>
+              <div class="font-bold text-sm">${firstTone.title}</div>
+              <p class="text-xs text-[var(--muted)]">${firstTone.desc}</p>
+            </div>
+            <button type="button" class="btn-pastel btn-sm" onclick="openTonePreview('${cam.id}')">
+              ดูตัวอย่างโทนทั้งหมด (${(cam.tones || []).length || 1} โทน)
+            </button>
+          </div>
+        `;
+      });
+    }
+
+    function openTonePreview(camId) {
+      const cam = state.cameras.find(c => c.id === camId);
+      if (!cam) return;
+      document.getElementById("toneModalHeading").textContent = `ตัวอย่างโทนภาพ • ${cam.name}`;
+      const tones = (cam.tones && cam.tones.length) ? cam.tones : [{ title: cam.tag, desc: cam.name, bg: "linear-gradient(135deg,#F3D5D8,#FAF7F5)" }];
+      document.getElementById("toneModalGrid").innerHTML = tones.map(t => `
+        <div class="pastel-soft p-3.5 space-y-2">
+          <div class="h-40 rounded-xl border border-[var(--line)]" style="background:${t.bg};"></div>
+          <div class="font-bold text-sm">${t.title}</div>
+          <div class="text-xs text-[var(--muted)]">${t.desc}</div>
+        </div>
+      `).join("");
+      openModal("toneModal");
+    }
+
+    function openBookingModal(camId) {
+      const cam = state.cameras.find(c => c.id === camId);
+      if (!cam) return;
+      appliedPromo = null;
+      document.getElementById("bkCamId").value = cam.id;
+      document.getElementById("bookingModalHeading").textContent = `จองเช่ากล้อง • ${cam.name}`;
+      document.getElementById("bookingModalSubheading").textContent = cam.tag;
+      document.getElementById("bkDateInput").value = document.getElementById("queueDateInput").value || todayISO();
+      document.getElementById("bkStartTimeInput").value = "10:00";
+      document.getElementById("bkPromoCodeInput").value = "";
+      document.getElementById("bkPromoStatusText").textContent = "";
+      document.getElementById("bkClearPromoButton").classList.add("hidden");
+      document.getElementById("bkFreeSixthCheckbox").checked = false;
+
+      populatePackages();
+      updateBookingSlotsAndCalc();
+      openModal("bookingModal");
+    }
+
+    function populatePackages() {
+      const cam = state.cameras.find(c => c.id === document.getElementById("bkCamId").value);
+      const mode = document.getElementById("bkRentalMode").value;
+      const sel = document.getElementById("bkPackageSelect");
+      sel.innerHTML = "";
+
+      if (mode === "hourly") {
+        for (let h = 1; h <= 7; h++) {
+          const price = cam.hourlyRate * h;
+          sel.innerHTML += `<option value="${h}" data-price="${price}">${h} ชั่วโมง (฿${price})</option>`;
+        }
+      } else {
+        for (let d = 1; d <= 7; d++) {
+          const price = cam.dailyRate * d;
+          sel.innerHTML += `<option value="${d}" data-price="${price}">${d} วัน (฿${price})</option>`;
+        }
+      }
+    }
+
+    function computeReturnDateTime(dateStr, startTimeStr, mode, units) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const [hh, mm] = (startTimeStr || "10:00").split(":").map(Number);
+      const start = new Date(y, m - 1, d, hh, mm);
+      const end = new Date(start.getTime());
+      if (mode === "hourly") {
+        end.setHours(end.getHours() + units);
+      } else {
+        end.setDate(end.getDate() + units);
+      }
+      const pad = n => String(n).padStart(2, "0");
+      return {
+        returnDate: `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`,
+        returnTime: `${pad(end.getHours())}:${pad(end.getMinutes())}`
+      };
+    }
+
+    function updateBookingSlotsAndCalc() {
+      const camId = document.getElementById("bkCamId").value;
+      const cam = state.cameras.find(c => c.id === camId);
+      if (!cam) return;
+
+      const dateStr = document.getElementById("bkDateInput").value || todayISO();
+      const mode = document.getElementById("bkRentalMode").value;
+      const sel = document.getElementById("bkPackageSelect");
+      const units = Number(sel.value || 1);
+      const basePrice = Number(sel.selectedOptions[0]?.dataset.price || 0);
+      const startTime = document.getElementById("bkStartTimeInput").value || "10:00";
+
+      const dayBooks = getCameraBookingsForDate(camId, dateStr);
+      const bookedHours = new Set();
+      dayBooks.forEach(b => {
+        const sh = Number((b.startTime || "0").split(":")[0]);
+        const eh = Number((b.returnTime || "0").split(":")[0]);
+        for (let h = sh; h < Math.max(sh + 1, eh); h++) bookedHours.add(h);
+      });
+
+      const slotsEl = document.getElementById("bkTimeSlots");
+      slotsEl.innerHTML = "";
+      let freeCount = 0;
+      for (let h = 8; h <= 20; h++) {
+        const label = `${String(h).padStart(2, "0")}:00`;
+        const isBooked = bookedHours.has(h);
+        if (!isBooked) freeCount++;
+        slotsEl.innerHTML += `
+          <button type="button" class="slot-pill ${startTime === label ? 'selected' : ''}" ${isBooked ? 'disabled' : ''} onclick="selectStartSlot('${label}')">
+            ${label} ${isBooked ? '(เต็ม)' : ''}
+          </button>
+        `;
+      }
+      document.getElementById("bkFreeHoursPill").textContent = `ว่าง ${freeCount} ช่วงเวลา`;
+
+      const qBox = document.getElementById("bkDayQueueBox");
+      qBox.innerHTML = dayBooks.length
+        ? dayBooks.map(b => `<div>• ${b.startTime} ถึง ${b.returnDate} ${b.returnTime} (${b.packageLabel})</div>`).join("")
+        : "<div>ยังไม่มีคิวเช่าในวันที่เลือก สามารถเลือกเวลาได้ทันที</div>";
+
+      const ret = computeReturnDateTime(dateStr, startTime, mode, units);
+      document.getElementById("bkReturnCalculationBox").innerHTML = `
+        <div class="font-bold text-[var(--ink)]">⏰ กำหนดคืนกล้องอัตโนมัติ: วันที่ ${ret.returnDate} เวลา ${ret.returnTime} น.</div>
+        <div class="text-[var(--muted)]">ส่งช้าได้ไม่เกิน 30 นาที • ค่าปรับแจ้งเตือน 100 บาท</div>
+      `;
+
+      const phone = document.getElementById("bkPhoneInput").value.replace(/\D/g, "");
+      const stampCount = (phone && state.stamps && state.stamps[phone]) ? Number(state.stamps[phone]) : 0;
+      const freeRow = document.getElementById("bkFreeSixthRow");
+      if (stampCount >= 5) {
+        freeRow.classList.remove("hidden");
+      } else {
+        freeRow.classList.add("hidden");
+        document.getElementById("bkFreeSixthCheckbox").checked = false;
+      }
+
+      const useFreeSixth = document.getElementById("bkFreeSixthCheckbox").checked;
+      let discount = 0;
+      let finalPrice = basePrice;
+      if (useFreeSixth) {
+        finalPrice = 0;
+      } else if (appliedPromo) {
+        discount = Math.min(basePrice, appliedPromo.discount);
+        finalPrice = Math.max(0, basePrice - discount);
+      }
+
+      document.getElementById("bkCostBreakdown").innerHTML = `
+        <div class="flex justify-between"><span>ค่าเช่าแพ็กเกจ (${units} ${mode === 'hourly' ? 'ชั่วโมง' : 'วัน'}):</span><strong>฿${basePrice}</strong></div>
+        ${useFreeSixth ? `<div class="flex justify-between text-[var(--ok)]"><span>ใช้สิทธิ์เช่าฟรีครั้งที่ 6 (ครบ 5 แต้ม):</span><strong>-฿${basePrice}</strong></div>` : ''}
+        ${(!useFreeSixth && appliedPromo) ? `<div class="flex justify-between text-[var(--ok)]"><span>ส่วนลดโค้ด ${appliedPromo.code}:</span><strong>-฿${discount}</strong></div>` : ''}
+        <div class="flex justify-between text-sm pt-1 border-t border-[var(--line)]"><span>ยอดชำระค่าเช่ารวม:</span><strong class="text-[var(--rose-deep)]">฿${finalPrice}</strong></div>
+      `;
+
+      document.getElementById("bkScanAmountPill").textContent = `ยอดโอน: ฿${finalPrice}`;
+      document.getElementById("bkScanPayBox").innerHTML = buildScanPayHTML(finalPrice);
+    }
+
+    function selectStartSlot(timeStr) {
+      document.getElementById("bkStartTimeInput").value = timeStr;
+      updateBookingSlotsAndCalc();
+    }
+
+    document.getElementById("bookingForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cam = state.cameras.find(c => c.id === document.getElementById("bkCamId").value);
+      const name = document.getElementById("bkName").value.trim();
+      const phone = document.getElementById("bkPhoneInput").value.replace(/\D/g, "");
+      const date = document.getElementById("bkDateInput").value;
+      const mode = document.getElementById("bkRentalMode").value;
+      const sel = document.getElementById("bkPackageSelect");
+      const units = Number(sel.value || 1);
+      const basePrice = Number(sel.selectedOptions[0]?.dataset.price || 0);
+      const startTime = document.getElementById("bkStartTimeInput").value;
+      const social = document.getElementById("bkSocialInput").value.trim();
+      const ret = computeReturnDateTime(date, startTime, mode, units);
+
+      const useFreeSixth = document.getElementById("bkFreeSixthCheckbox").checked;
+      let finalPrice = basePrice;
+      if (useFreeSixth) finalPrice = 0;
+      else if (appliedPromo) finalPrice = Math.max(0, basePrice - appliedPromo.discount);
+
+      const bookingCode = "BC-" + Math.floor(1000 + Math.random() * 9000);
+      const newBooking = {
+        code: bookingCode,
+        camId: cam.id,
+        camName: cam.name,
+        customerName: name,
+        phone,
+        date,
+        mode,
+        units,
+        packageLabel: `${units} ${mode === "hourly" ? "ชม." : "วัน"}`,
+        startTime,
+        returnDate: ret.returnDate,
+        returnTime: ret.returnTime,
+        social,
+        promoUsed: useFreeSixth ? "FREE_6TH_STAMP" : (appliedPromo ? appliedPromo.code : ""),
+        totalPrice: finalPrice,
+        handoffMethod: "pending",
+        status: "pending",
+        createdAt: new Date().toLocaleString("th-TH")
+      };
+
+      try {
+        const url = getFirebaseUrl();
+        const res = await fetch(`${url}/bookings.json`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(newBooking)
+        });
+        const data = await res.json();
+        newBooking._key = data.name;
+        bookings.push(newBooking);
+
+        if (useFreeSixth && phone) {
+          state.stamps[phone] = 0;
+          await pushStoreToCloud();
+        }
+
+        closeModal("bookingModal");
+        openHandoffModal(newBooking);
+        renderCameras();
+      } catch (err) {
+        newBooking._key = "local_" + Date.now();
+        bookings.push(newBooking);
+        closeModal("bookingModal");
+        openHandoffModal(newBooking);
+        renderCameras();
+        showNotice("บันทึกคำจองในเครื่องเรียบร้อย หากต้องการซิงก์คลาวด์ให้ตรวจสอบ Firebase URL");
+      }
+    });
+
+    function openHandoffModal(booking) {
+      const loc = state.shopLocation || DEFAULT_STATE.shopLocation;
+      document.getElementById("handoffModalSubheading").textContent = `รหัสการจอง ${booking.code} • ${booking.camName} (${booking.date} เวลา ${booking.startTime} น.)`;
+      document.getElementById("handoffModalBody").innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="pastel-soft p-4 space-y-2.5">
+            <div class="font-bold text-sm">🛵 ตัวเลือกที่ 1: เรียก Grab มารับกล้อง</div>
+            <p class="text-xs text-[var(--muted)]">ลูกค้าเรียก Grab Express / GrabCar มารับที่จุดรับร้าน และ<strong>ชำระค่าส่งกับไรเดอร์ปลายทางได้เลย</strong></p>
+            <div class="bg-[var(--surface)] p-2.5 rounded-xl border border-[var(--line)] text-xs">
+              <strong>จุดรับ:</strong> ${loc.name}<br/>
+              <span class="text-[var(--muted)]">${loc.address}</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn-pastel btn-rose btn-sm" onclick="chooseHandoffMethod('${booking._key}', 'grab')">เลือกวิธีเรียก Grab</button>
+              <button type="button" class="btn-pastel btn-sm" onclick="copyShopAddress()">คัดลอกที่อยู่ร้าน</button>
+            </div>
+          </div>
+
+          <div class="pastel-soft p-4 space-y-2.5">
+            <div class="font-bold text-sm">🐰 ตัวเลือกที่ 2: มารับเองที่จุดนัดรับ</div>
+            <p class="text-xs text-[var(--muted)]">เดินทางมารับกล้องด้วยตนเองตามเวลานัดหมาย พร้อมเช็กอุปกรณ์หน้างาน</p>
+            <div class="bg-[var(--surface)] p-2.5 rounded-xl border border-[var(--line)] text-xs">
+              <strong>เวลารับกล้อง:</strong> ${booking.date} เวลา ${booking.startTime} น.<br/>
+              <strong>กำหนดคืน:</strong> ${booking.returnDate} เวลา ${booking.returnTime} น.
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn-pastel btn-rose btn-sm" onclick="chooseHandoffMethod('${booking._key}', 'pickup')">เลือกมารับเอง</button>
+              <a href="${loc.mapUrl}" target="_blank" rel="noopener" class="btn-pastel btn-sm">เปิด Google Maps</a>
+            </div>
+          </div>
+        </div>
+        <div class="text-center pt-2">
+          <a href="https://line.me/R/ti/p/@960njzha" target="_blank" rel="noopener" class="btn-pastel btn-sm">
+            ทัก LINE @960njzha แจ้งรหัสจอง ${booking.code} ให้แอดมิน
+          </a>
+        </div>
+      `;
+      openModal("handoffModal");
+    }
+
+    async function chooseHandoffMethod(key, method) {
+      if (!key) return;
+      const b = bookings.find(x => x._key === key);
+      if (b) b.handoffMethod = method;
+      if (!String(key).startsWith("local_")) {
+        const url = getFirebaseUrl();
+        fetch(`${url}/bookings/${key}.json`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ handoffMethod: method })
+        }).catch(() => {});
+      }
+      showNotice(`บันทึกวิธีรับกล้อง (${method === "grab" ? "เรียก Grab มารับ" : "มารับเอง"}) เรียบร้อยแล้ว!`);
+      closeModal("handoffModal");
+    }
+
+    document.getElementById("searchLookupBtn").addEventListener("click", () => {
+      const code = document.getElementById("lookupCodeField").value.trim().toUpperCase();
+      const phone = document.getElementById("lookupPhoneField").value.replace(/\D/g, "");
+      const box = document.getElementById("lookupResultsContainer");
+
+      let html = "";
+      if (phone) {
+        const stamps = (state.stamps && state.stamps[phone]) ? Number(state.stamps[phone]) : 0;
+        html += `
+          <div class="pastel-soft p-3.5 text-xs space-y-1">
+            <div class="font-bold">บัตรสะสมแต้มเบอร์ ${phone}: มี ${stamps} / 5 แต้ม</div>
+            <div class="text-[var(--muted)]">${stamps >= 5 ? "🎉 ครบ 5 แต้มแล้ว! ใช้สิทธิ์เช่าฟรีในครั้งถัดไปได้เลย" : "เช่ารายวัน 1 วันขึ้นไป รับ +1 แต้มเมื่อแอดมินอนุมัติ"}</div>
+          </div>
+        `;
+      }
+
+      const matched = bookings.filter(b =>
+        (code && b.code === code) || (phone && b.phone === phone)
+      );
+
+      if (matched.length) {
+        html += matched.map(b => `
+          <div class="pastel-card p-3.5 text-xs space-y-1.5">
+            <div class="flex justify-between font-bold">
+              <span>รหัส ${b.code} • ${b.camName}</span>
+              <span class="pill-rose">${b.status === "approved" ? "อนุมัติคิวแล้ว" : "รอแอดมินตรวจสอบ"}</span>
+            </div>
+            <div>วันรับ: ${b.date} ${b.startTime} น. → คืน: ${b.returnDate} ${b.returnTime} น.</div>
+            <div>วิธีรับกล้อง: <strong>${b.handoffMethod === "grab" ? "เรียก Grab มารับ" : b.handoffMethod === "pickup" ? "มารับเอง" : "ยังไม่เลือก"}</strong></div>
+            <button type="button" class="btn-pastel btn-sm mt-1" onclick="openHandoffModalByCode('${b.code}')">เลือก/เปลี่ยนวิธีรับกล้อง</button>
+          </div>
+        `).join("");
+      } else {
+        html += `<div class="text-xs text-[var(--muted)]">ไม่พบรายการจองที่ตรงกับข้อมูลที่ค้นหา</div>`;
+      }
+
+      box.innerHTML = html;
+    });
+
+    function openHandoffModalByCode(code) {
+      const b = bookings.find(x => x.code === code);
+      if (b) {
+        closeModal("lookupModal");
+        openHandoffModal(b);
+      }
+    }
+
+    document.getElementById("bkApplyPromoButton").addEventListener("click", () => {
+      const code = document.getElementById("bkPromoCodeInput").value.trim().toUpperCase();
+      const found = (state.promos || []).find(p => p.code.toUpperCase() === code);
+      const statusEl = document.getElementById("bkPromoStatusText");
+      if (found) {
+        appliedPromo = found;
+        statusEl.textContent = `ใช้โค้ด ${found.code} ลดทันที ฿${found.discount}`;
+        statusEl.style.color = "var(--ok)";
+        document.getElementById("bkClearPromoButton").classList.remove("hidden");
+      } else {
+        appliedPromo = null;
+        statusEl.textContent = "ไม่พบโค้ดส่วนลดนี้";
+        statusEl.style.color = "var(--danger)";
+      }
+      updateBookingSlotsAndCalc();
+    });
+
+    document.getElementById("bkClearPromoButton").addEventListener("click", () => {
+      appliedPromo = null;
+      document.getElementById("bkPromoCodeInput").value = "";
+      document.getElementById("bkPromoStatusText").textContent = "";
+      document.getElementById("bkClearPromoButton").classList.add("hidden");
+      updateBookingSlotsAndCalc();
+    });
+
+    document.getElementById("pvApplyPromoBtn").addEventListener("click", () => {
+      const code = document.getElementById("pvPromoInput").value.trim().toUpperCase();
+      const found = (state.promos || []).find(p => p.code.toUpperCase() === code);
+      const msg = document.getElementById("pvPromoMsg");
+      if (found) {
+        pvPromo = found;
+        msg.textContent = `ใช้โค้ด ${found.code} ลดทันที ฿${found.discount}`;
+        msg.style.color = "var(--ok)";
+      } else {
+        pvPromo = null;
+        msg.textContent = "ไม่พบโค้ดส่วนลด (ลอง BUNNY50 หรือ BDAY50)";
+        msg.style.color = "var(--danger)";
+      }
+      updatePaymentPreview();
+    });
+
+    let logoClicks = 0;
+    let logoTimer = null;
+    document.getElementById("bunnyCameraTrigger").addEventListener("click", () => {
+      logoClicks++;
+      clearTimeout(logoTimer);
+      logoTimer = setTimeout(() => { logoClicks = 0; }, 1600);
+      if (logoClicks >= 5) {
+        logoClicks = 0;
+        openModal("adminLoginModal");
+      }
+    });
+
+    if (window.location.hash === "#" + ADMIN_PASSWORD) {
+      setTimeout(() => openModal("adminLoginModal"), 300);
+    }
+
+    document.getElementById("adminLoginForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const pass = document.getElementById("adminPasswordInput").value;
+      if (pass === ADMIN_PASSWORD) {
+        document.getElementById("adminPasswordError").classList.add("hidden");
+        document.getElementById("adminPasswordInput").value = "";
+        closeModal("adminLoginModal");
+        openAdminDashboard();
+      } else {
+        document.getElementById("adminPasswordError").classList.remove("hidden");
+      }
+    });
+
+    function openAdminDashboard() {
+      document.getElementById("admHeroTitle").value = state.heroTitle;
+      document.getElementById("admHeroSub").value = state.heroSubtitle;
+      const pay = state.paymentInfo || DEFAULT_STATE.paymentInfo;
+      document.getElementById("admBankName").value = pay.bankName || "";
+      document.getElementById("admAccountNo").value = pay.accountNo || "";
+      document.getElementById("admAccountHolder").value = pay.accountHolder || "";
+      document.getElementById("admQrImageUrl").value = pay.qrImageUrl || "";
+      document.getElementById("admRulesTextarea").value = (state.rules || []).join("\n");
+      const loc = state.shopLocation || DEFAULT_STATE.shopLocation;
+      document.getElementById("admShopName").value = loc.name;
+      document.getElementById("admShopAddress").value = loc.address;
+      document.getElementById("admShopMapUrl").value = loc.mapUrl;
+      document.getElementById("admBlueprintNote").value = loc.blueprintNote;
+      document.getElementById("admFirebaseUrl").value = getFirebaseUrl();
+
+      renderAdminBookings();
+      renderAdminCameras();
+      renderAdminPromosAndStamps();
+      openModal("adminDashboardModal");
+    }
+
+    function renderAdminBookings() {
+      const box = document.getElementById("adminBookingsContainer");
+      if (!bookings.length) {
+        box.innerHTML = `<div class="text-[var(--muted)]">ยังไม่มีรายการจองเข้ามา</div>`;
+        return;
+      }
+      box.innerHTML = [...bookings].reverse().map(b => `
+        <div class="pastel-soft p-3 flex flex-col sm:flex-row justify-between gap-2">
+          <div>
+            <strong>${b.code} • ${b.camName}</strong> (${b.status === "approved" ? "✅ อนุมัติแล้ว" : "⏳ รออนุมัติ"})<br/>
+            ผู้เช่า: ${b.customerName} | โทร: ${b.phone} | IG/FB: ${b.social}<br/>
+            วันรับ: ${b.date} ${b.startTime} น. → คืน: ${b.returnDate} ${b.returnTime} น. (${b.packageLabel})<br/>
+            ยอดสุทธิ: ฿${b.totalPrice} | วิธีรับ: ${b.handoffMethod}
+          </div>
+          <div class="flex flex-wrap gap-1.5 items-start">
+            <button type="button" class="btn-pastel btn-sm btn-rose" onclick="approveBooking('${b._key}')">อนุมัติคิว (+แต้ม)</button>
+            <button type="button" class="btn-pastel btn-sm" onclick="deleteBooking('${b._key}')">ลบ/ยกเลิก</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function approveBooking(key) {
+      const b = bookings.find(x => x._key === key);
+      if (!b) return;
+      b.status = "approved";
+      if (!String(key).startsWith("local_")) {
+        const url = getFirebaseUrl();
+        await fetch(`${url}/bookings/${key}.json`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "approved" })
+        }).catch(() => {});
+      }
+      if (b.mode === "daily" && b.phone) {
+        state.stamps = state.stamps || {};
+        state.stamps[b.phone] = Math.min(5, (Number(state.stamps[b.phone]) || 0) + 1);
+        pushStoreToCloud().catch(() => renderAll());
+      }
+      renderAdminBookings();
+      renderCameras();
+      showNotice(`อนุมัติคิว ${b.code} เรียบร้อยแล้ว!`);
+    }
+
+    async function deleteBooking(key) {
+      bookings = bookings.filter(x => x._key !== key);
+      if (!String(key).startsWith("local_")) {
+        const url = getFirebaseUrl();
+        await fetch(`${url}/bookings/${key}.json`, { method: "DELETE" }).catch(() => {});
+      }
+      renderAdminBookings();
+      renderCameras();
+      showNotice("ลบรายการจองเรียบร้อยแล้ว");
+    }
+
+    function renderAdminCameras() {
+      const box = document.getElementById("adminCameraList");
+      box.innerHTML = state.cameras.map((cam, idx) => `
+        <div class="pastel-soft p-3 space-y-2 text-xs">
+          <div class="flex justify-between items-center font-bold">
+            <span>#${idx + 1} ${cam.name}</span>
+            <button type="button" class="btn-pastel btn-sm" onclick="removeAdminCamera(${idx})">ลบกล้อง</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" value="${cam.name}" onchange="state.cameras[${idx}].name=this.value" class="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="text" value="${cam.tag}" onchange="state.cameras[${idx}].tag=this.value" class="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="number" value="${cam.hourlyRate}" onchange="state.cameras[${idx}].hourlyRate=Number(this.value)" placeholder="ราคา/ชม." class="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <input type="number" value="${cam.dailyRate}" onchange="state.cameras[${idx}].dailyRate=Number(this.value)" placeholder="ราคา/วัน" class="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+            <select onchange="state.cameras[${idx}].status=this.value" class="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+              <option value="available" ${cam.status === "available" ? "selected" : ""}>🟢 เปิดรับคิว (ว่าง)</option>
+              <option value="rented" ${cam.status === "rented" ? "selected" : ""}>🔴 ปิดรับคิวชั่วคราว</option>
+            </select>
+            <input type="text" value="${cam.img || ""}" onchange="state.cameras[${idx}].img=this.value" placeholder="ลิงก์รูปกล้อง" class="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]" />
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function removeAdminCamera(idx) {
+      state.cameras.splice(idx, 1);
+      renderAdminCameras();
+    }
+
+    document.getElementById("addNewCamBtn").addEventListener("click", () => {
+      const name = document.getElementById("newCamName").value.trim();
+      if (!name) return;
+      state.cameras.push({
+        id: "cam_" + Date.now(),
+        name,
+        tag: document.getElementById("newCamTag").value.trim() || "โทนละมุนเกาหลี",
+        hourlyRate: Number(document.getElementById("newCamHourly").value) || 50,
+        dailyRate: Number(document.getElementById("newCamDaily").value) || 180,
+        status: "available",
+        img: document.getElementById("newCamImg").value.trim(),
+        tones: [{ title: "โทนภาพมาตรฐาน", desc: name, bg: "linear-gradient(135deg,#F3D5D8,#FAF7F5)" }]
+      });
+      renderAdminCameras();
+    });
+
+    function renderAdminPromosAndStamps() {
+      document.getElementById("adminPromoList").innerHTML = (state.promos || []).map((p, i) => `
+        <div class="flex justify-between items-center bg-[var(--surface)] px-3 py-1.5 rounded-xl border border-[var(--line)]">
+          <span>โค้ด <strong>${p.code}</strong> — ลด ฿${p.discount}</span>
+          <button type="button" class="btn-pastel btn-sm" onclick="state.promos.splice(${i},1);renderAdminPromosAndStamps()">ลบ</button>
+        </div>
+      `).join("");
+
+      const entries = Object.entries(state.stamps || {});
+      document.getElementById("adminStampList").innerHTML = entries.length
+        ? entries.map(([ph, c]) => `<div>• เบอร์ ${ph}: <strong>${c} แต้ม</strong></div>`).join("")
+        : "ยังไม่มีข้อมูลแต้มลูกค้า";
+    }
+
+    document.getElementById("addPromoBtn").addEventListener("click", () => {
+      const code = document.getElementById("newPromoCode").value.trim().toUpperCase();
+      const discount = Number(document.getElementById("newPromoDiscount").value) || 50;
+      if (!code) return;
+      state.promos = state.promos || [];
+      state.promos.push({ code, discount });
+      document.getElementById("newPromoCode").value = "";
+      renderAdminPromosAndStamps();
+    });
+
+    document.getElementById("saveStampBtn").addEventListener("click", () => {
+      const phone = document.getElementById("admStampPhone").value.replace(/\D/g, "");
+      const count = Math.max(0, Math.min(5, Number(document.getElementById("admStampCount").value) || 0));
+      if (!phone) return;
+      state.stamps = state.stamps || {};
+      state.stamps[phone] = count;
+      renderAdminPromosAndStamps();
+    });
+
+    document.getElementById("adminSyncPublishBtn").addEventListener("click", async () => {
+      state.heroTitle = document.getElementById("admHeroTitle").value;
+      state.heroSubtitle = document.getElementById("admHeroSub").value;
+      state.paymentInfo = {
+        bankName: document.getElementById("admBankName").value,
+        accountNo: document.getElementById("admAccountNo").value,
+        accountHolder: document.getElementById("admAccountHolder").value,
+        qrImageUrl: document.getElementById("admQrImageUrl").value
+      };
+      state.rules = document.getElementById("admRulesTextarea").value.split("\n").map(s => s.trim()).filter(Boolean);
+      state.shopLocation = {
+        name: document.getElementById("admShopName").value,
+        address: document.getElementById("admShopAddress").value,
+        mapUrl: document.getElementById("admShopMapUrl").value,
+        blueprintNote: document.getElementById("admBlueprintNote").value
+      };
+
+      try {
+        await pushStoreToCloud();
+        showNotice("☁️ อัปเดตหน้าร้านขึ้น Firebase Cloud สำเร็จ! ลูกค้าทุกคนเห็นข้อมูลล่าสุดทันที");
+      } catch (e) {
+        renderAll();
+        showNotice("อัปเดตหน้าเว็บเรียบร้อยแล้ว (หากต้องการซิงก์คลาวด์ให้ตรวจสอบ Firebase Rules)");
+      }
+    });
+
+    document.getElementById("saveFbUrlBtn").addEventListener("click", async () => {
+      const url = document.getElementById("admFirebaseUrl").value.trim().replace(/\/$/, "");
+      localStorage.setItem("thebunny_fb_url", url);
+      await syncFromCloud();
+      showNotice("บันทึก Firebase URL และซิงก์ข้อมูลเรียบร้อยแล้ว");
+    });
+
+    document.querySelectorAll(".admin-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".admin-tab").forEach(b => b.classList.remove("btn-rose"));
+        btn.classList.add("btn-rose");
+        document.querySelectorAll(".admin-tab-panel").forEach(p => p.classList.add("hidden"));
+        document.getElementById("tab-" + btn.dataset.tab).classList.remove("hidden");
+      });
+    });
+
+    document.querySelectorAll("[data-dismiss]").forEach(btn => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.dismiss));
+    });
+
+    function copyShopAddress() {
+      const loc = state.shopLocation || DEFAULT_STATE.shopLocation;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(`${loc.name} — ${loc.address} (${loc.mapUrl})`).catch(() => {});
+      }
+      showNotice("คัดลอกที่อยู่ & พิกัดจุดรับกล้องสำหรับ Grab เรียบร้อยแล้ว");
+    }
+
+    document.getElementById("copyShopGrabBtn").addEventListener("click", copyShopAddress);
+    document.getElementById("copyLineBtn").addEventListener("click", () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText("@960njzha").catch(() => {});
+      }
+      showNotice("คัดลอก LINE ID @960njzha เรียบร้อยแล้ว");
+    });
+    document.getElementById("closeNoticeBtn").addEventListener("click", () => document.getElementById("noticeBanner").classList.add("hidden"));
+    document.getElementById("refreshQueueBtn").addEventListener("click", () => syncFromCloud().then(() => showNotice("รีเฟรชคิวล่าสุดแล้ว")));
+    document.getElementById("openLookupModalBtn").addEventListener("click", () => openModal("lookupModal"));
+    document.getElementById("heroCheckStampsBtn").addEventListener("click", () => openModal("lookupModal"));
+    document.getElementById("openPaymentPreviewBtn").addEventListener("click", () => {
+      updatePaymentPreview();
+      openModal("paymentPreviewModal");
+    });
+    document.getElementById("openPaymentPreviewModalBtn").addEventListener("click", () => {
+      updatePaymentPreview();
+      openModal("paymentPreviewModal");
+    });
+    document.getElementById("adminReloadBookingsBtn").addEventListener("click", () => syncFromCloud().then(renderAdminBookings));
+
+    document.getElementById("queueDateInput").value = todayISO();
+    document.getElementById("queueDateInput").addEventListener("change", renderCameras);
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active", "btn-rose"));
+        btn.classList.add("active", "btn-rose");
+        currentFilter = btn.dataset.filter;
+        renderCameras();
+      });
+    });
+
+    ["pvCamSelect", "pvModeSelect", "pvFreeSixthCheck"].forEach(id => {
+      document.getElementById(id).addEventListener("change", updatePaymentPreview);
+    });
+
+    ["bkDateInput", "bkPackageSelect", "bkStartTimeInput", "bkPhoneInput", "bkFreeSixthCheckbox"].forEach(id => {
+      document.getElementById(id).addEventListener("change", updateBookingSlotsAndCalc);
+      document.getElementById(id).addEventListener("input", updateBookingSlotsAndCalc);
+    });
+    document.getElementById("bkRentalMode").addEventListener("change", () => {
+      populatePackages();
+      updateBookingSlotsAndCalc();
+    });
+
+    syncFromCloud();
+  </script>
+</body>
+</html>

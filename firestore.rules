@@ -1,0 +1,452 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'cake.258000@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPhoneHash(phoneHash) {
+      return phoneHash is string && phoneHash.size() == 64 && phoneHash.matches('^[0-9a-f]{64}$');
+    }
+
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && request.auth != null && (request.auth.uid == adminUid || isAdmin());
+      allow list, write: if false;
+    }
+
+    match /cameras/{cameraId} {
+      function isValidCamera(data) {
+        return data.keys().hasAll([
+            'id', 'name', 'brand', 'category', 'description', 'specs', 'imageUrl',
+            'hourlyRate', 'dailyRate', 'depositAmount', 'totalUnits', 'availableUnits',
+            'batteriesTotal', 'batteriesAvailable', 'lowBatteryThreshold', 'isActive', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'name', 'brand', 'category', 'description', 'specs', 'toneNote', 'blemishNote', 'toneImages', 'realCameraImages', 'imageUrl',
+            'hourlyRate', 'dailyRate', 'hourlyPackages', 'dailyPackages', 'depositAmount', 'totalUnits', 'availableUnits',
+            'batteriesTotal', 'batteriesAvailable', 'lowBatteryThreshold', 'isActive', 'updatedAt'
+          ])
+          && isValidId(data.id)
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+          && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 50
+          && data.category in ['Compact Vlog', 'Retro Film-Look', 'Creator 4K', 'Street Pocket']
+          && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+          && data.specs is string && data.specs.size() >= 1 && data.specs.size() <= 300
+          && data.imageUrl is string && data.imageUrl.size() <= 220000
+          && (!('toneNote' in data) || (data.toneNote is string && data.toneNote.size() <= 400))
+          && (!('blemishNote' in data) || (data.blemishNote is string && data.blemishNote.size() <= 300))
+          && (!('toneImages' in data) || (data.toneImages is list && data.toneImages.size() <= 4 && (data.toneImages.size() == 0 || (data.toneImages[0] is string && data.toneImages[0].size() <= 180000))))
+          && (!('realCameraImages' in data) || (
+            data.realCameraImages is list
+            && data.realCameraImages.size() <= 3
+            && (data.realCameraImages.size() == 0 || (data.realCameraImages[0] is string && data.realCameraImages[0].size() <= 180000))
+            && (data.realCameraImages.size() <= 1 || (data.realCameraImages[1] is string && data.realCameraImages[1].size() <= 180000))
+            && (data.realCameraImages.size() <= 2 || (data.realCameraImages[2] is string && data.realCameraImages[2].size() <= 180000))
+          ))
+          && (!('hourlyPackages' in data) || data.hourlyPackages is map)
+          && (!('dailyPackages' in data) || data.dailyPackages is map)
+          && data.hourlyRate is number && data.hourlyRate > 0 && data.hourlyRate <= 50000
+          && data.dailyRate is number && data.dailyRate > 0 && data.dailyRate <= 200000
+          && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= 200000
+          && data.totalUnits is int && data.totalUnits >= 0 && data.totalUnits <= 500
+          && data.availableUnits is int && data.availableUnits >= 0 && data.availableUnits <= data.totalUnits
+          && data.batteriesTotal is int && data.batteriesTotal >= 0 && data.batteriesTotal <= 1000
+          && data.batteriesAvailable is int && data.batteriesAvailable >= 0 && data.batteriesAvailable <= data.batteriesTotal
+          && data.lowBatteryThreshold is int && data.lowBatteryThreshold >= 0 && data.lowBatteryThreshold <= 100
+          && data.isActive is bool
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(cameraId);
+      allow list: if true;
+      allow create, update: if isValidId(cameraId)
+        && isAdmin()
+        && isValidCamera(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.id == cameraId) || (resource != null && request.resource.data.id == resource.data.id));
+      allow delete: if isValidId(cameraId) && isAdmin();
+    }
+
+    match /availability/{slotId} {
+      function isValidAvailability(data) {
+        return data.keys().hasAll([
+            'id', 'cameraId', 'cameraName', 'bookingId', 'rentalType',
+            'dateKey', 'startIso', 'endIso', 'status', 'customerUid', 'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'cameraId', 'cameraName', 'bookingId', 'rentalType',
+            'dateKey', 'startIso', 'endIso', 'status', 'customerUid', 'createdAt'
+          ])
+          && isValidId(data.id) && isValidId(data.cameraId) && isValidId(data.bookingId)
+          && data.cameraName is string && data.cameraName.size() >= 1 && data.cameraName.size() <= 100
+          && data.rentalType in ['hourly', 'daily']
+          && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data.startIso is string && data.startIso.size() >= 10 && data.startIso.size() <= 40
+          && data.endIso is string && data.endIso.size() >= 10 && data.endIso.size() <= 40
+          && data.status in ['reserved', 'active', 'completed', 'cancelled']
+          && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(slotId);
+      allow list: if true;
+      allow create: if isValidId(slotId)
+        && isValidAvailability(request.resource.data)
+        && request.resource.data.id == slotId
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/cameras/$(request.resource.data.cameraId))
+        && (
+          (isAdmin() && request.resource.data.status in ['reserved', 'active', 'completed', 'cancelled'])
+          || (
+            request.resource.data.status == 'reserved'
+            && get(/databases/$(database)/documents/cameras/$(request.resource.data.cameraId)).data.isActive == true
+            && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+          )
+        );
+      allow update: if isValidId(slotId)
+        && isAdmin()
+        && isValidAvailability(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.bookingId == resource.data.bookingId
+        && request.resource.data.customerUid == resource.data.customerUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isValidId(slotId) && isAdmin();
+    }
+
+    match /promos/{promoId} {
+      function isValidPromo(data) {
+        return data.keys().hasAll(['id', 'code', 'discountAmount', 'isActive', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'code', 'discountType', 'discountAmount', 'label', 'isActive', 'updatedAt'])
+          && isValidId(data.id)
+          && data.code is string && data.code.size() >= 2 && data.code.size() <= 30
+          && (!('discountType' in data) || data.discountType in ['fixed', 'percent'])
+          && data.discountAmount is number && data.discountAmount > 0 && data.discountAmount <= 50000
+          && (!('label' in data) || (data.label is string && data.label.size() <= 100))
+          && data.isActive is bool
+          && data.updatedAt is timestamp;
+      }
+
+      // Single-code lookup by exact doc ID (no blanket list for customers)
+      allow get: if isValidId(promoId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(promoId)
+        && isAdmin()
+        && isValidPromo(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.id == promoId) || (resource != null && request.resource.data.id == resource.data.id));
+      allow delete: if isValidId(promoId) && isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      function isValidBooking(data) {
+        return data.keys().hasAll([
+            'id', 'customerUid', 'customerEmail', 'customerName', 'phone',
+            'socialPlatform', 'socialHandle', 'lineContacted', 'cameraId', 'cameraName',
+            'rentalType', 'dateKey', 'startIso', 'endIso', 'durationCount',
+            'extraBatteries', 'pointsRedeemed', 'subtotal', 'discountAmount',
+            'totalPrice', 'depositAmount', 'idCardImage', 'selfieWithIdImage',
+            'paymentSlipImage', 'status', 'pointsEarned', 'pointsAwarded',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'customerUid', 'customerEmail', 'customerName', 'phone', 'phoneHash', 'customerAddress', 'guardianPhone',
+            'socialPlatform', 'socialHandle', 'facebookHandle', 'lineContacted', 'cameraId', 'cameraName',
+            'rentalType', 'dateKey', 'startIso', 'endIso', 'durationCount',
+            'extraBatteries', 'rentReflex', 'reflexFee', 'freeKeychainGift', 'isManualOfflineBooking', 'pointsRedeemed', 'returningDiscountAmount', 'promoCode', 'usedFreeSixth', 'handoffMethod',
+            'shippingFee', 'deliveryStatus', 'courierName', 'trackingNumber', 'grabTrackingUrl',
+            'rulesAccepted', 'damageLiabilityAccepted', 'socialVerifiedAccepted', 'pdpaConsentAccepted',
+            'subtotal', 'discountAmount', 'totalPrice', 'depositAmount',
+            'depositIncludedInTotal', 'depositPaid', 'depositStatus', 'depositPaidAt', 'depositRefundedAt',
+            'pickupPhotoUrl', 'pickupPhotoAt', 'returnPhotoUrl', 'returnPhotoAt',
+            'idCardImage', 'selfieWithIdImage', 'paymentSlipImage', 'receiptToken',
+            'status', 'pointsEarned', 'pointsAwarded', 'adminNote', 'createdAt', 'updatedAt'
+          ])
+          && isValidId(data.id) && isValidId(data.cameraId)
+          && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+          && data.customerEmail is string && data.customerEmail.size() <= 150
+          && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+          && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20
+          && (!('phoneHash' in data) || isValidPhoneHash(data.phoneHash))
+          && (!('customerAddress' in data) || (data.customerAddress is string && data.customerAddress.size() <= 300))
+          && (!('guardianPhone' in data) || (data.guardianPhone is string && data.guardianPhone.size() <= 20))
+          && data.socialPlatform in ['IG', 'FB', 'LINE']
+          && data.socialHandle is string && data.socialHandle.size() >= 1 && data.socialHandle.size() <= 120
+          && (!('facebookHandle' in data) || (data.facebookHandle is string && data.facebookHandle.size() <= 120))
+          && data.lineContacted is bool
+          && data.cameraName is string && data.cameraName.size() >= 1 && data.cameraName.size() <= 100
+          && data.rentalType in ['hourly', 'daily']
+          && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data.startIso is string && data.startIso.size() <= 40
+          && data.endIso is string && data.endIso.size() <= 40
+          && data.durationCount is int && data.durationCount > 0 && data.durationCount <= 365
+          && data.extraBatteries is int && data.extraBatteries >= 0 && data.extraBatteries <= 10
+          && data.pointsRedeemed is int && data.pointsRedeemed >= 0 && data.pointsRedeemed <= 1000
+          && data.subtotal is number && data.subtotal >= 0
+          && data.discountAmount is number && data.discountAmount >= 0
+          && data.totalPrice is number && data.totalPrice >= 0
+          && data.depositAmount is number && data.depositAmount >= 0
+          && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 30))
+          && (!('depositPaidAt' in data) || (data.depositPaidAt is string && data.depositPaidAt.size() <= 40))
+          && (!('depositRefundedAt' in data) || (data.depositRefundedAt is string && data.depositRefundedAt.size() <= 40))
+          && (!('pickupPhotoAt' in data) || (data.pickupPhotoAt is string && data.pickupPhotoAt.size() <= 40))
+          && (!('returnPhotoAt' in data) || (data.returnPhotoAt is string && data.returnPhotoAt.size() <= 40))
+          && (!('pickupPhotoUrl' in data) || (data.pickupPhotoUrl is string && data.pickupPhotoUrl.size() <= 350000))
+          && (!('returnPhotoUrl' in data) || (data.returnPhotoUrl is string && data.returnPhotoUrl.size() <= 350000))
+          && (!('courierName' in data) || (data.courierName is string && data.courierName.size() <= 60))
+          && (!('trackingNumber' in data) || (data.trackingNumber is string && data.trackingNumber.size() <= 80))
+          && (!('grabTrackingUrl' in data) || (data.grabTrackingUrl is string && data.grabTrackingUrl.size() <= 400))
+          && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300))
+          && (!('receiptToken' in data) || (data.receiptToken is string && data.receiptToken.size() <= 64))
+          && (!('handoffMethod' in data) || data.handoffMethod in ['pending', 'grab', 'pickup', 'shipping'])
+          && (!('deliveryStatus' in data) || data.deliveryStatus in ['preparing', 'shipped', 'delivered'])
+          && (!('depositStatus' in data) || data.depositStatus in ['pending_verify', 'paid_held', 'refunded'])
+          && data.idCardImage is string && data.idCardImage.size() <= 350000
+          && data.selfieWithIdImage is string && data.selfieWithIdImage.size() <= 350000
+          && data.paymentSlipImage is string && data.paymentSlipImage.size() <= 350000
+          && data.status in ['pending', 'confirmed', 'active', 'returned', 'cancelled']
+          && data.pointsEarned is int && data.pointsEarned >= 0 && data.pointsEarned <= 100000
+          && data.pointsAwarded is bool
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      // Strict PII protection: only Admin (or verified owner matching customerUid) can ever read bookings
+      allow get: if isValidId(bookingId) && (isAdmin() || (request.auth != null && resource.data.customerUid == request.auth.uid));
+      allow list: if isAdmin() || (request.auth != null && resource.data.customerUid == request.auth.uid);
+
+      // Write-only guest booking creation (no read/list access) + Admin full control
+      allow create: if isValidId(bookingId)
+        && isValidBooking(request.resource.data)
+        && request.resource.data.id == bookingId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/cameras/$(request.resource.data.cameraId))
+        && (
+          (isAdmin() && request.resource.data.status in ['pending', 'confirmed', 'active'])
+          || (
+            request.resource.data.status == 'pending'
+            && request.resource.data.pointsAwarded == false
+            && get(/databases/$(database)/documents/cameras/$(request.resource.data.cameraId)).data.isActive == true
+            && (!('isManualOfflineBooking' in request.resource.data) || request.resource.data.isManualOfflineBooking == false)
+            && 'guardianPhone' in request.resource.data && request.resource.data.guardianPhone is string && request.resource.data.guardianPhone.size() >= 8
+            && 'facebookHandle' in request.resource.data && request.resource.data.facebookHandle is string && request.resource.data.facebookHandle.size() >= 1
+            && 'damageLiabilityAccepted' in request.resource.data && request.resource.data.damageLiabilityAccepted == true
+            && request.resource.data.idCardImage.size() >= 20
+            && request.resource.data.selfieWithIdImage.size() >= 20
+            && request.resource.data.paymentSlipImage.size() >= 20
+            && !('trackingNumber' in request.resource.data) && !('grabTrackingUrl' in request.resource.data)
+            && (!('depositPaid' in request.resource.data) || request.resource.data.depositPaid == false)
+            && (!('depositStatus' in request.resource.data) || request.resource.data.depositStatus == 'pending_verify')
+            && (
+              (request.resource.data.pointsRedeemed == 0 && (!('usedFreeSixth' in request.resource.data) || request.resource.data.usedFreeSixth == false))
+              || (
+                'phoneHash' in request.resource.data
+                && isValidPhoneHash(request.resource.data.phoneHash)
+                && exists(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash))
+                && get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.points >= request.resource.data.pointsRedeemed
+                && (!('usedFreeSixth' in request.resource.data) || request.resource.data.usedFreeSixth == false || get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.stamps >= 5)
+              )
+            )
+          )
+        );
+
+      allow update: if isValidId(bookingId)
+        && isValidBooking(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.customerUid == resource.data.customerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isAdmin()
+          || (
+            'receiptToken' in resource.data
+            && resource.data.receiptToken is string
+            && resource.data.receiptToken.size() >= 16
+            && request.resource.data.receiptToken == resource.data.receiptToken
+            && resource.data.status in ['pending', 'confirmed']
+            && resource.data.handoffMethod != 'shipping'
+            && request.resource.data.handoffMethod in ['grab', 'pickup']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['handoffMethod', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    match /condition_submissions/{submissionId} {
+      function isValidConditionSubmission(data) {
+        return data.keys().hasAll(['id', 'bookingId', 'phoneHash', 'kind', 'photoUrl', 'createdAt'])
+          && data.keys().hasOnly(['id', 'bookingId', 'phoneHash', 'kind', 'photoUrl', 'createdAt'])
+          && isValidId(data.id)
+          && isValidId(data.bookingId)
+          && isValidPhoneHash(data.phoneHash)
+          && data.kind in ['pickup', 'return']
+          && data.photoUrl is string && data.photoUrl.size() >= 20 && data.photoUrl.size() <= 350000
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(submissionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(submissionId)
+        && isValidConditionSubmission(request.resource.data)
+        && request.resource.data.id == submissionId
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId));
+      allow update: if false;
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    match /members/{memberId} {
+      function isValidMember(data) {
+        return data.keys().hasAll([
+            'uid', 'displayName', 'email', 'points', 'totalOrders', 'totalSpent', 'tier', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'uid', 'displayName', 'email', 'phone', 'phoneHash', 'socialHandle', 'points', 'stamps',
+            'totalOrders', 'totalSpent', 'tier', 'updatedAt'
+          ])
+          && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+          && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+          && data.email is string && data.email.size() <= 150
+          && (!('phone' in data) || (data.phone is string && data.phone.size() <= 20))
+          && (!('phoneHash' in data) || isValidPhoneHash(data.phoneHash))
+          && (!('socialHandle' in data) || (data.socialHandle is string && data.socialHandle.size() <= 120))
+          && data.points is int && data.points >= 0 && data.points <= 10000000
+          && (!('stamps' in data) || (data.stamps is int && data.stamps >= 0 && data.stamps <= 20))
+          && data.totalOrders is int && data.totalOrders >= 0 && data.totalOrders <= 100000
+          && data.totalSpent is number && data.totalSpent >= 0
+          && data.tier in ['Bunny Member', 'Pink VIP', 'Black Studio']
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(memberId) && (isAdmin() || (request.auth != null && request.auth.uid == memberId));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(memberId)
+        && isAdmin()
+        && isValidMember(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.uid == memberId) || (resource != null && request.resource.data.uid == resource.data.uid));
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    match /loyalty_passes/{phoneHash} {
+      function isValidLoyaltyPass(data) {
+        return data.keys().hasAll(['id', 'points', 'stamps', 'totalOrders', 'tier', 'claimedByUid', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'points', 'stamps', 'totalOrders', 'tier', 'claimedByUid', 'updatedAt'])
+          && isValidPhoneHash(data.id)
+          && data.points is int && data.points >= 0 && data.points <= 10000000
+          && data.stamps is int && data.stamps >= 0 && data.stamps <= 20
+          && data.totalOrders is int && data.totalOrders >= 0 && data.totalOrders <= 100000
+          && data.tier in ['Bunny Member', 'Pink VIP', 'Black Studio']
+          && data.claimedByUid is string && data.claimedByUid.size() <= 128
+          && data.updatedAt is timestamp;
+      }
+
+      // Non-PII SHA-256 phone-hash lookup (no blanket list)
+      allow get: if isValidPhoneHash(phoneHash);
+      allow list: if isAdmin();
+      allow create, update: if isValidPhoneHash(phoneHash)
+        && isAdmin()
+        && isValidLoyaltyPass(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.id == phoneHash) || (resource != null && request.resource.data.id == resource.data.id));
+      allow delete: if isValidPhoneHash(phoneHash) && isAdmin();
+    }
+
+    match /settings/store_public {
+      function isValidStorePublic(data) {
+        return data.keys().hasAll([
+            'shopName', 'lineId', 'igHandle', 'promptPayId', 'promptPayName', 'pickupLocation', 'openHours', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'shopName', 'lineId', 'igHandle', 'bankName', 'promptPayId', 'promptPayName',
+            'qrImageUrl', 'reflexImageUrl', 'storeGroupImageUrl', 'pickupMapImageUrl', 'pickupLocation', 'pickupAddress', 'mapUrl', 'blueprintNote',
+            'rulesText', 'openHours', 'dailyPointsEarned', 'pointValueThb', 'stampsForFreeRental',
+            'provincialShippingFee', 'bookingDepositAmount', 'updatedAt'
+          ])
+          && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80
+          && data.lineId is string && data.lineId.size() >= 1 && data.lineId.size() <= 40
+          && data.igHandle is string && data.igHandle.size() >= 1 && data.igHandle.size() <= 60
+          && data.promptPayId is string && data.promptPayId.size() >= 5 && data.promptPayId.size() <= 30
+          && data.promptPayName is string && data.promptPayName.size() >= 1 && data.promptPayName.size() <= 100
+          && (!('qrImageUrl' in data) || (data.qrImageUrl is string && data.qrImageUrl.size() <= 220000))
+          && (!('reflexImageUrl' in data) || (data.reflexImageUrl is string && data.reflexImageUrl.size() <= 220000))
+          && (!('storeGroupImageUrl' in data) || (data.storeGroupImageUrl is string && data.storeGroupImageUrl.size() <= 220000))
+          && (!('pickupMapImageUrl' in data) || (data.pickupMapImageUrl is string && data.pickupMapImageUrl.size() <= 220000))
+          && data.pickupLocation is string && data.pickupLocation.size() >= 1 && data.pickupLocation.size() <= 200
+          && (!('pickupAddress' in data) || (data.pickupAddress is string && data.pickupAddress.size() <= 250))
+          && (!('mapUrl' in data) || (data.mapUrl is string && data.mapUrl.size() <= 300))
+          && (!('blueprintNote' in data) || (data.blueprintNote is string && data.blueprintNote.size() <= 300))
+          && (!('rulesText' in data) || (data.rulesText is string && data.rulesText.size() <= 3000))
+          && data.openHours is string && data.openHours.size() >= 1 && data.openHours.size() <= 100
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidStorePublic(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /settings/admin_security {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasAll(['pinSalt', 'pinHash', 'ownerEmail', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['pinSalt', 'pinHash', 'ownerEmail', 'updatedAt'])
+        && request.resource.data.pinSalt is string && request.resource.data.pinSalt.size() >= 8 && request.resource.data.pinSalt.size() <= 64
+        && request.resource.data.pinHash is string && request.resource.data.pinHash.size() >= 32 && request.resource.data.pinHash.size() <= 128
+        && request.resource.data.ownerEmail == 'cake.258000@gmail.com'
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /owner_reports/{reportId} {
+      function isValidOwnerReport(data) {
+        return data.keys().hasAll([
+            'id', 'periodLabel', 'totalRevenue', 'totalDeposits', 'completedOrders',
+            'pendingOrders', 'lowBatteryAlerts', 'topCamera', 'summaryText', 'sentByEmail', 'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'periodLabel', 'totalRevenue', 'totalDeposits', 'completedOrders',
+            'pendingOrders', 'lowBatteryAlerts', 'topCamera', 'summaryText', 'sentByEmail', 'createdAt'
+          ])
+          && isValidId(data.id)
+          && data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 100
+          && data.totalRevenue is number && data.totalRevenue >= 0
+          && data.totalDeposits is number && data.totalDeposits >= 0
+          && data.completedOrders is int && data.completedOrders >= 0
+          && data.pendingOrders is int && data.pendingOrders >= 0
+          && data.lowBatteryAlerts is int && data.lowBatteryAlerts >= 0
+          && data.topCamera is string && data.topCamera.size() <= 100
+          && data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 2000
+          && data.sentByEmail is string && data.sentByEmail.size() <= 150
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(reportId)
+        && isAdmin()
+        && isValidOwnerReport(request.resource.data)
+        && ((resource == null && request.resource.data.id == reportId && request.resource.data.createdAt == request.time) || (resource != null && request.resource.data.id == resource.data.id && request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+  }
+}

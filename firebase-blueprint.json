@@ -1,0 +1,318 @@
+{
+  "entities": {
+    "Camera": {
+      "title": "Camera",
+      "description": "Digital camera inventory item with hourly/daily rates and battery stock tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "category": { "type": "string", "enum": ["Compact Vlog", "Retro Film-Look", "Creator 4K", "Street Pocket"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "specs": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "toneNote": { "type": "string", "maxLength": 400 },
+        "blemishNote": { "type": "string", "maxLength": 300 },
+        "toneImages": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "type": "string", "maxLength": 180000 }
+        },
+        "realCameraImages": {
+          "type": "array",
+          "maxItems": 3,
+          "description": "Shop real-life unit photos shown to customers immediately after completing a booking",
+          "items": { "type": "string", "maxLength": 180000 }
+        },
+        "imageUrl": { "type": "string", "maxLength": 220000 },
+        "hourlyRate": { "type": "number" },
+        "dailyRate": { "type": "number" },
+        "hourlyPackages": { "type": "object", "description": "Map of hour count string to package THB price (e.g. 3-7 hours)" },
+        "dailyPackages": { "type": "object", "description": "Map of day count string to package THB price (e.g. 1,2,3,5,7 days)" },
+        "depositAmount": { "type": "number" },
+        "totalUnits": { "type": "integer" },
+        "availableUnits": { "type": "integer" },
+        "batteriesTotal": { "type": "integer" },
+        "batteriesAvailable": { "type": "integer" },
+        "lowBatteryThreshold": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "brand", "category", "description", "specs", "imageUrl",
+        "hourlyRate", "dailyRate", "depositAmount", "totalUnits", "availableUnits",
+        "batteriesTotal", "batteriesAvailable", "lowBatteryThreshold", "isActive", "updatedAt"
+      ]
+    },
+    "AvailabilitySlot": {
+      "title": "AvailabilitySlot",
+      "description": "Non-PII rental time block for public hourly and daily queue visibility",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cameraId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cameraName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rentalType": { "type": "string", "enum": ["hourly", "daily"] },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "startIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "endIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["reserved", "active", "completed", "cancelled"] },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "cameraId", "cameraName", "bookingId", "rentalType",
+        "dateKey", "startIso", "endIso", "status", "customerUid", "createdAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer camera rental order with KYC verification documents, payment slip, promo, and handoff choice",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerEmail": { "type": "string", "maxLength": 150 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "phoneHash": { "type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+        "customerAddress": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "guardianPhone": { "type": "string", "maxLength": 20 },
+        "socialPlatform": { "type": "string", "enum": ["IG", "FB", "LINE"] },
+        "socialHandle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "facebookHandle": { "type": "string", "maxLength": 120 },
+        "lineContacted": { "type": "boolean" },
+        "cameraId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cameraName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rentalType": { "type": "string", "enum": ["hourly", "daily"] },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "startIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "endIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "durationCount": { "type": "integer" },
+        "extraBatteries": { "type": "integer" },
+        "rentReflex": { "type": "boolean" },
+        "reflexFee": { "type": "number" },
+        "freeKeychainGift": { "type": "boolean" },
+        "isManualOfflineBooking": { "type": "boolean" },
+        "pointsRedeemed": { "type": "integer" },
+        "returningDiscountAmount": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 30 },
+        "usedFreeSixth": { "type": "boolean" },
+        "handoffMethod": { "type": "string", "enum": ["pending", "grab", "pickup", "shipping"] },
+        "shippingFee": { "type": "number" },
+        "deliveryStatus": { "type": "string", "enum": ["preparing", "shipped", "delivered"] },
+        "courierName": { "type": "string", "maxLength": 60 },
+        "trackingNumber": { "type": "string", "maxLength": 80 },
+        "grabTrackingUrl": { "type": "string", "maxLength": 400 },
+        "rulesAccepted": { "type": "boolean" },
+        "damageLiabilityAccepted": { "type": "boolean" },
+        "socialVerifiedAccepted": { "type": "boolean" },
+        "pdpaConsentAccepted": { "type": "boolean" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "depositAmount": { "type": "number" },
+        "depositIncludedInTotal": { "type": "boolean" },
+        "depositPaid": { "type": "boolean" },
+        "depositStatus": { "type": "string", "enum": ["pending_verify", "paid_held", "refunded"] },
+        "depositPaidAt": { "type": "string", "maxLength": 40 },
+        "depositRefundedAt": { "type": "string", "maxLength": 40 },
+        "pickupPhotoUrl": { "type": "string", "minLength": 20, "maxLength": 350000 },
+        "pickupPhotoAt": { "type": "string", "maxLength": 40 },
+        "returnPhotoUrl": { "type": "string", "minLength": 20, "maxLength": 350000 },
+        "returnPhotoAt": { "type": "string", "maxLength": 40 },
+        "idCardImage": { "type": "string", "maxLength": 350000 },
+        "selfieWithIdImage": { "type": "string", "maxLength": 350000 },
+        "paymentSlipImage": { "type": "string", "maxLength": 350000 },
+        "receiptToken": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "active", "returned", "cancelled"] },
+        "pointsEarned": { "type": "integer" },
+        "pointsAwarded": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "customerUid", "customerEmail", "customerName", "phone",
+        "socialPlatform", "socialHandle", "lineContacted", "cameraId", "cameraName",
+        "rentalType", "dateKey", "startIso", "endIso", "durationCount",
+        "extraBatteries", "pointsRedeemed", "subtotal", "discountAmount",
+        "totalPrice", "depositAmount", "idCardImage", "selfieWithIdImage",
+        "paymentSlipImage", "status", "pointsEarned", "pointsAwarded",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ConditionSubmission": {
+      "title": "ConditionSubmission",
+      "description": "Write-only camera pickup/return condition photo submitted by Ticket ID and SHA-256 phone hash",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phoneHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+        "kind": { "type": "string", "enum": ["pickup", "return"] },
+        "photoUrl": { "type": "string", "minLength": 20, "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bookingId", "phoneHash", "kind", "photoUrl", "createdAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Customer loyalty membership, points ledger (1 day+ = 1 pt = 270 THB), and 1-5 stamp card tracker",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "phoneHash": { "type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+        "socialHandle": { "type": "string", "maxLength": 120 },
+        "points": { "type": "integer" },
+        "stamps": { "type": "integer" },
+        "totalOrders": { "type": "integer" },
+        "totalSpent": { "type": "number" },
+        "tier": { "type": "string", "enum": ["Bunny Member", "Pink VIP", "Black Studio"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "points", "totalOrders", "totalSpent", "tier", "updatedAt"]
+    },
+    "LoyaltyPass": {
+      "title": "LoyaltyPass",
+      "description": "Non-PII phone-hash indexed loyalty balance and returning-customer flag managed by admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+        "points": { "type": "integer" },
+        "stamps": { "type": "integer" },
+        "totalOrders": { "type": "integer" },
+        "tier": { "type": "string", "enum": ["Bunny Member", "Pink VIP", "Black Studio"] },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "points", "stamps", "totalOrders", "tier", "claimedByUid", "updatedAt"]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Store promotional discount code (fixed THB or percentage %, max 1 per booking)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "discountType": { "type": "string", "enum": ["fixed", "percent"] },
+        "discountAmount": { "type": "number" },
+        "label": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "discountAmount", "isActive", "updatedAt"]
+    },
+    "StorePublicSettings": {
+      "title": "StorePublicSettings",
+      "description": "Public store payment, QR, rules, loyalty point value (1 pt = 270 THB), map blueprint, and social contact metadata",
+      "type": "object",
+      "properties": {
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lineId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "igHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "promptPayId": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "promptPayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "qrImageUrl": { "type": "string", "maxLength": 220000 },
+        "reflexImageUrl": { "type": "string", "maxLength": 220000 },
+        "storeGroupImageUrl": { "type": "string", "maxLength": 220000 },
+        "pickupMapImageUrl": { "type": "string", "maxLength": 220000 },
+        "pickupLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "pickupAddress": { "type": "string", "maxLength": 250 },
+        "mapUrl": { "type": "string", "maxLength": 300 },
+        "blueprintNote": { "type": "string", "maxLength": 300 },
+        "rulesText": { "type": "string", "maxLength": 3000 },
+        "openHours": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "dailyPointsEarned": { "type": "integer" },
+        "pointValueThb": { "type": "number" },
+        "stampsForFreeRental": { "type": "integer" },
+        "provincialShippingFee": { "type": "number" },
+        "bookingDepositAmount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopName", "lineId", "igHandle", "promptPayId", "promptPayName", "pickupLocation", "openHours", "updatedAt"]
+    },
+    "AdminSecuritySettings": {
+      "title": "AdminSecuritySettings",
+      "description": "Salted SHA-256 hash of the hidden admin passcode",
+      "type": "object",
+      "properties": {
+        "pinSalt": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "pinHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "minLength": 5, "maxLength": 150 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pinSalt", "pinHash", "ownerEmail", "updatedAt"]
+    },
+    "OwnerReport": {
+      "title": "OwnerReport",
+      "description": "Financial performance report sent to the store owner",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "totalRevenue": { "type": "number" },
+        "totalDeposits": { "type": "number" },
+        "completedOrders": { "type": "integer" },
+        "pendingOrders": { "type": "integer" },
+        "lowBatteryAlerts": { "type": "integer" },
+        "topCamera": { "type": "string", "maxLength": 100 },
+        "summaryText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "sentByEmail": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "periodLabel", "totalRevenue", "totalDeposits", "completedOrders",
+        "pendingOrders", "lowBatteryAlerts", "topCamera", "summaryText",
+        "sentByEmail", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/cameras/{cameraId}": {
+      "schema": { "$ref": "#/entities/Camera" },
+      "description": "Public camera catalog and inventory/battery counts"
+    },
+    "/availability/{slotId}": {
+      "schema": { "$ref": "#/entities/AvailabilitySlot" },
+      "description": "Public non-PII booking time slots for hourly/daily availability"
+    },
+    "/promos/{promoId}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Promotional discount codes managed by admin (get by code ID only; list restricted to admin)"
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private customer rental orders with KYC documents and payment slip (write-only create for customers; read/update/delete restricted to admin)"
+    },
+    "/condition_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ConditionSubmission" },
+      "description": "Write-only pickup/return condition photos verified by bookingId + phoneHash"
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Customer loyalty points, stamps, and profile"
+    },
+    "/loyalty_passes/{phoneHash}": {
+      "schema": { "$ref": "#/entities/LoyaltyPass" },
+      "description": "Non-PII SHA-256 phone-hash index for returning-customer discount & points sync"
+    },
+    "/settings/store_public": {
+      "schema": { "$ref": "#/entities/StorePublicSettings" },
+      "description": "Public store details (PromptPay, QR, rules, map, LINE @960njzha, IG)"
+    },
+    "/settings/admin_security": {
+      "schema": { "$ref": "#/entities/AdminSecuritySettings" },
+      "description": "Admin PIN hash restricted strictly to verified store owner email"
+    },
+    "/owner_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/OwnerReport" },
+      "description": "Financial performance reports sent to the store owner"
+    }
+  }
+}
