@@ -260,7 +260,7 @@ service cloud.firestore {
                 && isValidPhoneHash(request.resource.data.phoneHash)
                 && exists(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash))
                 && get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.points >= request.resource.data.pointsRedeemed
-                && (!('usedFreeSixth' in request.resource.data) || request.resource.data.usedFreeSixth == false || get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.stamps >= 5)
+                && (!('usedFreeSixth' in request.resource.data) || request.resource.data.usedFreeSixth == false || get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.stamps >= (exists(/databases/$(database)/documents/settings/store_public) ? get(/databases/$(database)/documents/settings/store_public).data.get('stampsForFreeRental', 5) : 5))
               )
             )
           )

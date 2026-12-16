@@ -288,6 +288,7 @@ export interface CustomerReceiptTicket {
   lineTicketMessage: string;
   lineTicketUrl: string;
   createdAtIso: string;
+  createdSlot?: PublicAvailabilitySlot;
 }
 
 /**

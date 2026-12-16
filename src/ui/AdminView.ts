@@ -141,6 +141,7 @@ export class AdminController {
   private uploadedRealCameraImages: string[] = [];
   private togglingCamIds = new Set<string>();
   private realPhotoBusyCamIds = new Set<string>();
+  private deletingCamIds = new Set<string>();
   private uploadedQrImage: string | null = null;
   private uploadedReflexImage: string | null = null;
   private uploadedStoreGroupImage: string | null = null;
@@ -4300,13 +4301,24 @@ export class AdminController {
     root.querySelectorAll<HTMLElement>('[data-delete-cam]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const id = btn.dataset.deleteCam;
-        if (!id) return;
+        if (!id || this.deletingCamIds.has(id)) return;
+        this.deletingCamIds.add(id);
+        this.onStateChange();
         try {
           await deleteCameraAdmin(id);
+          if (this.editingCameraId === id) {
+            this.editingCameraId = null;
+            this.uploadedCamImage = null;
+            this.uploadedToneImages = [];
+            this.uploadedRealCameraImages = [];
+          }
           await this.onRefreshPublicData?.({ cameras: true });
-          showToast('ลบข้อมูลกล้องออกจากคลังแล้ว', 'success');
+          showToast('ลบกล้องออกจากระบบถาวรแล้ว', 'success');
         } catch (err) {
           showToast(formatFriendlyError(err, 'ลบกล้องไม่สำเร็จ'), 'error');
+        } finally {
+          this.deletingCamIds.delete(id);
+          this.onStateChange();
         }
       });
     });

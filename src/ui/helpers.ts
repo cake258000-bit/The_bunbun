@@ -1039,7 +1039,7 @@ export function formatFriendlyError(
     lower.includes('permission-denied') ||
     lower.includes('permission_denied')
   ) {
-    return 'ไม่มีสิทธิ์เข้าถึงหรือแก้ไขข้อมูลในระบบ (Permission Denied) — หากเป็นแอดมินกรุณาเข้าสู่ระบบด้วยบัญชีเจ้าของร้าน (cake.258000@gmail.com) ใหม่อีกครั้ง หรือหากเป็นหน้าจอง กล้องรุ่นนี้อาจถูกปิดรับคิวชั่วคราว';
+    return 'ไม่สามารถบันทึกหรือเข้าถึงข้อมูลได้ในขณะนี้ (Permission Denied) — กรุณารีเฟรชหน้าเว็บแล้วลองใหม่อีกครั้ง หรือหากเป็นหน้าจอง กล้องรุ่นนี้อาจถูกปิดรับคิวชั่วคราว';
   }
   return msg;
 }

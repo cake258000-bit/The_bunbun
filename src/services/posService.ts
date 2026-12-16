@@ -826,7 +826,9 @@ export function subscribePublicCameras(
 export async function fetchPublicAvailabilitySlots(): Promise<PublicAvailabilitySlot[]> {
   if (db) {
     try {
-      const snap = await getDocs(query(collection(db, 'availability'), limit(200)));
+      const snap = await getDocs(
+        query(collection(db, 'availability'), orderBy('createdAt', 'desc'), limit(250)),
+      );
       const slots = snap.docs.map((d) => {
         const data = d.data() as AvailabilitySlot;
         return { ...data, id: d.id, createdAt: tsToIso(data.createdAt) };
@@ -850,7 +852,7 @@ export function subscribePublicAvailabilitySlots(
     onData(filterPublicSlots(raw), raw);
     return () => {};
   }
-  const q = query(collection(db, 'availability'), limit(200));
+  const q = query(collection(db, 'availability'), orderBy('createdAt', 'desc'), limit(250));
   return onSnapshot(
     q,
     (snap) => {
@@ -1086,6 +1088,7 @@ function buildSanitizedReceiptTicket(
   receiptToken: string,
   settings: StorePublicSettings,
   realCameraImages?: string[],
+  createdSlot?: PublicAvailabilitySlot,
 ): CustomerReceiptTicket {
   const lineMsg = buildLineTicketMessage(order, settings);
   return {
@@ -1116,6 +1119,7 @@ function buildSanitizedReceiptTicket(
     lineTicketMessage: lineMsg,
     lineTicketUrl: buildLineUrlFromMessage(settings.lineId, lineMsg),
     createdAtIso: tsToIso(order.createdAt),
+    ...(createdSlot ? { createdSlot } : {}),
   };
 }
 
@@ -1197,18 +1201,21 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   if (db) {
     // Cloud Firestore Path
     let cam: CameraItem;
+    let rawCamActive = true;
     try {
       const camSnap = await getDoc(doc(db, 'cameras', input.cameraId));
       if (!camSnap.exists()) {
-        throw new Error('ยังไม่ได้ซิงก์รุ่นกล้องเข้าสู่ระบบ Cloud กรุณาให้แอดมินเปิดหน้าจัดการร้าน 1 ครั้งก่อนนะคะ');
+        throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
       }
-      cam = normalizeCameraFromCloud({ ...(camSnap.data() as CameraItem), id: camSnap.id });
+      const rawCamData = camSnap.data() as Partial<CameraItem>;
+      rawCamActive = rawCamData.isActive === true;
+      cam = normalizeCameraFromCloud({ ...(rawCamData as CameraItem), id: camSnap.id });
     } catch (err) {
-      if (err instanceof Error && err.message.includes('Cloud')) throw err;
+      if (err instanceof Error && (err.message.includes('Cloud') || err.message.includes('รุ่นกล้องนี้'))) throw err;
       handleFirestoreError(err, OperationType.GET, `cameras/${input.cameraId}`);
     }
 
-    if (!cam.isActive || cam.totalUnits <= 0) {
+    if (!rawCamActive || !cam.isActive || cam.totalUnits <= 0) {
       throw new Error(`กล้อง ${cam.name} ปิดรับคิวชั่วคราว กรุณาเลือกรุ่นอื่นนะคะ`);
     }
 
@@ -1219,7 +1226,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     let camSlots: AvailabilitySlot[] = [];
     try {
       const slotSnap = await getDocs(
-        query(collection(db, 'availability'), where('cameraId', '==', cam.id), limit(100)),
+        query(collection(db, 'availability'), where('cameraId', '==', cam.id), limit(300)),
       );
       camSlots = slotSnap.docs.map((d) => {
         const s = d.data() as AvailabilitySlot;
@@ -1251,16 +1258,16 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       }
     }
 
-    const baseRentalPrice = computeCameraRentalPrice(cam, input.rentalType, durationCount);
+    const baseRentalPrice = Math.max(0, Number(computeCameraRentalPrice(cam, input.rentalType, durationCount)) || 0);
     const batteryFee = extraBatteries * 50;
     const over2DaysBonus = qualifiesOver2DaysBonus(input.rentalType, durationCount);
     const rentReflex = over2DaysBonus || Boolean(input.rentReflex);
-    const reflexFee = computeReflexRentalFee(rentReflex, input.rentalType, durationCount);
+    const reflexFee = Math.max(0, Number(computeReflexRentalFee(rentReflex, input.rentalType, durationCount)) || 0);
     const freeKeychainGift = over2DaysBonus;
-    const shippingFee = isShipping ? Math.max(0, settings.provincialShippingFee ?? 85) : 0;
-    const rentalSubtotal = baseRentalPrice + batteryFee + reflexFee + shippingFee;
+    const shippingFee = isShipping ? Math.max(0, Number(settings.provincialShippingFee ?? 85) || 0) : 0;
+    const rentalSubtotal = Math.max(0, baseRentalPrice + batteryFee + reflexFee + shippingFee);
 
-    const stampsRequired = Math.max(1, settings.stampsForFreeRental ?? 5);
+    const stampsRequired = Math.max(1, Math.round(Number(settings.stampsForFreeRental ?? 5) || 5));
     const canUseFreeSixth = Boolean(
       input.useFreeSixth &&
         loyaltyPass &&
@@ -1270,11 +1277,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     );
     const freeSixthDiscount = canUseFreeSixth ? baseRentalPrice : 0;
 
-    const pointValueThb = Math.max(1, settings.pointValueThb ?? 270);
-    const availablePoints = loyaltyPass ? Math.max(0, loyaltyPass.points || 0) : 0;
-    const requestedPts = Math.max(0, Math.min(availablePoints, Math.round(input.pointsToRedeem || 0)));
+    const pointValueThb = Math.max(1, Number(settings.pointValueThb ?? 270) || 270);
+    const availablePoints = loyaltyPass ? Math.max(0, Math.round(loyaltyPass.points || 0)) : 0;
+    const requestedPts = Math.max(0, Math.min(availablePoints, 1000, Math.round(input.pointsToRedeem || 0)));
     const remainingAfterSixth = Math.max(0, rentalSubtotal - freeSixthDiscount);
-    const maxUsablePts = Math.min(requestedPts, Math.floor(remainingAfterSixth / pointValueThb));
+    const maxUsablePts = Math.min(requestedPts, 1000, Math.floor(remainingAfterSixth / pointValueThb));
     const pointsDiscount = maxUsablePts * pointValueThb;
 
     let promoDiscount = 0;
@@ -1298,15 +1305,25 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       }
     }
 
-    const totalDiscount = Math.min(rentalSubtotal, freeSixthDiscount + pointsDiscount + promoDiscount);
-    const depositAmount = Math.max(0, cam.depositAmount ?? settings.bookingDepositAmount ?? 100);
+    const totalDiscount = Math.max(0, Math.min(rentalSubtotal, freeSixthDiscount + pointsDiscount + promoDiscount));
+    const depositAmount = Math.max(0, Number(cam.depositAmount ?? settings.bookingDepositAmount ?? 100) || 0);
     const totalPrice = Math.max(0, rentalSubtotal - totalDiscount) + depositAmount;
+
+    const cleanIdCard = clampStr(input.idCardImage, BLUEPRINT_LIMITS.imageDataMax);
+    const cleanSelfie = clampStr(input.selfieWithIdImage, BLUEPRINT_LIMITS.imageDataMax);
+    const cleanSlip = clampStr(input.paymentSlipImage, BLUEPRINT_LIMITS.imageDataMax);
+    if (cleanIdCard.length < 20 || cleanSelfie.length < 20 || cleanSlip.length < 20) {
+      throw new Error('ไฟล์รูปภาพเอกสารหรือสลิปไม่สมบูรณ์ กรุณาเลือกรูปใหม่อีกครั้งค่ะ');
+    }
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const slotId = `slot_${bookingId}`;
     const receiptToken = randomSaltHex(16);
     const nowIso = new Date().toISOString();
-    const pointsEarned = input.rentalType === 'daily' ? Math.max(1, settings.dailyPointsEarned ?? 1) : 0;
+    const pointsEarned =
+      input.rentalType === 'daily'
+        ? Math.min(100000, Math.round(Math.max(1, Number(settings.dailyPointsEarned ?? 1) || 1)))
+        : 0;
     const customerUid = `guest_${phoneHash.slice(0, 20)}`;
 
     const firestoreBookingDoc = stripUndefined({
@@ -1323,7 +1340,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       facebookHandle: clampStr(input.facebookHandle, BLUEPRINT_LIMITS.socialHandleMax),
       lineContacted: Boolean(input.lineContacted),
       cameraId: cam.id,
-      cameraName: cam.name,
+      cameraName: clampStr(cam.name || cam.id, BLUEPRINT_LIMITS.nameMax),
       rentalType: input.rentalType,
       dateKey: input.dateKey,
       startIso: dt.startIso,
@@ -1350,9 +1367,9 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       depositIncludedInTotal: true,
       depositPaid: false,
       depositStatus: 'pending_verify' as const,
-      idCardImage: clampStr(input.idCardImage, BLUEPRINT_LIMITS.imageDataMax),
-      selfieWithIdImage: clampStr(input.selfieWithIdImage, BLUEPRINT_LIMITS.imageDataMax),
-      paymentSlipImage: clampStr(input.paymentSlipImage, BLUEPRINT_LIMITS.imageDataMax),
+      idCardImage: cleanIdCard,
+      selfieWithIdImage: cleanSelfie,
+      paymentSlipImage: cleanSlip,
       receiptToken,
       status: 'pending' as const,
       pointsEarned,
@@ -1364,7 +1381,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const firestoreSlotDoc = {
       id: slotId,
       cameraId: cam.id,
-      cameraName: cam.name,
+      cameraName: clampStr(cam.name || cam.id, BLUEPRINT_LIMITS.nameMax),
       bookingId,
       rentalType: input.rentalType,
       dateKey: input.dateKey,
@@ -1390,9 +1407,19 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       updatedAt: nowIso,
     };
 
+    const createdPublicSlot: PublicAvailabilitySlot = {
+      id: slotId,
+      cameraId: cam.id,
+      rentalType: input.rentalType,
+      dateKey: input.dateKey,
+      startIso: queueStartIso,
+      endIso: queueEndIso,
+      status: 'reserved',
+    };
+
     activeReceiptTokens.set(bookingId, receiptToken);
     activeReceiptPhoneHashes.set(bookingId, phoneHash);
-    return buildSanitizedReceiptTicket(orderForTicket, receiptToken, settings, cam.realCameraImages);
+    return buildSanitizedReceiptTicket(orderForTicket, receiptToken, settings, cam.realCameraImages, createdPublicSlot);
   }
 
   // Offline LocalStorage fallback when Firebase is unconfigured
@@ -1566,7 +1593,17 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   activeReceiptTokens.set(bookingId, receiptToken);
   activeReceiptPhoneHashes.set(bookingId, phoneHash);
 
-  return buildSanitizedReceiptTicket(order, receiptToken, settings, cam.realCameraImages);
+  const createdPublicSlot: PublicAvailabilitySlot = {
+    id: slot.id,
+    cameraId: slot.cameraId,
+    rentalType: slot.rentalType,
+    dateKey: slot.dateKey,
+    startIso: slot.startIso,
+    endIso: slot.endIso,
+    status: slot.status,
+  };
+
+  return buildSanitizedReceiptTicket(order, receiptToken, settings, cam.realCameraImages, createdPublicSlot);
 }
 
 export async function updateReceiptHandoffCustomer(
@@ -1891,46 +1928,59 @@ export async function ensureCloudSeededOnAdminLogin(): Promise<{
     const batch = writeBatch(db);
     let batchWrites = 0;
 
-    for (const def of DEFAULT_CAMERAS) {
-      if (!existingCamMap.has(def.id)) {
-        let seededItem: CameraItem = { ...def };
-        if (
-          (def.id === 'cam_canon_ixus_115_hs_blue' || def.id === 'cam_canon_ixus_115_hs_black') &&
-          legacy115
-        ) {
-          seededItem = {
-            ...def,
-            isActive: legacy115.isActive,
-            blemishNote: legacy115.blemishNote || '',
-            realCameraImages: sanitizeRealCameraImages(legacy115.realCameraImages),
-          };
-        } else if (
-          (def.id === 'cam_canon_ixus_80_is_pink' || def.id === 'cam_canon_ixus_80_is_blue') &&
-          legacy80
-        ) {
-          seededItem = {
-            ...def,
-            isActive: legacy80.isActive,
-            blemishNote: legacy80.blemishNote || '',
-            realCameraImages: sanitizeRealCameraImages(legacy80.realCameraImages),
-          };
-        }
+    if (existingCamMap.size === 0) {
+      for (const def of DEFAULT_CAMERAS) {
+        const seededItem: CameraItem = { ...def };
         batch.set(doc(db, 'cameras', sanitizeId(def.id)), serializeCameraForCloud(seededItem));
         existingCamMap.set(def.id, seededItem);
         seededCameras += 1;
         batchWrites += 1;
       }
-    }
-
-    if (legacy115 && !openLegacyCamIds.has('cam_canon_ixus_115_hs')) {
-      batch.delete(doc(db, 'cameras', 'cam_canon_ixus_115_hs'));
-      existingCamMap.delete('cam_canon_ixus_115_hs');
-      batchWrites += 1;
-    }
-    if (legacy80 && !openLegacyCamIds.has('cam_canon_ixus_80_is')) {
-      batch.delete(doc(db, 'cameras', 'cam_canon_ixus_80_is'));
-      existingCamMap.delete('cam_canon_ixus_80_is');
-      batchWrites += 1;
+    } else {
+      if (legacy115) {
+        for (const pairId of ['cam_canon_ixus_115_hs_blue', 'cam_canon_ixus_115_hs_black']) {
+          const def = DEFAULT_CAMERA_MAP.get(pairId);
+          if (def && !existingCamMap.has(pairId)) {
+            const seededItem: CameraItem = {
+              ...def,
+              isActive: legacy115.isActive,
+              blemishNote: legacy115.blemishNote || '',
+              realCameraImages: sanitizeRealCameraImages(legacy115.realCameraImages),
+            };
+            batch.set(doc(db, 'cameras', sanitizeId(def.id)), serializeCameraForCloud(seededItem));
+            existingCamMap.set(def.id, seededItem);
+            seededCameras += 1;
+            batchWrites += 1;
+          }
+        }
+        if (!openLegacyCamIds.has('cam_canon_ixus_115_hs')) {
+          batch.delete(doc(db, 'cameras', 'cam_canon_ixus_115_hs'));
+          existingCamMap.delete('cam_canon_ixus_115_hs');
+          batchWrites += 1;
+        }
+      }
+      if (legacy80) {
+        for (const pairId of ['cam_canon_ixus_80_is_pink', 'cam_canon_ixus_80_is_blue']) {
+          const def = DEFAULT_CAMERA_MAP.get(pairId);
+          if (def && !existingCamMap.has(pairId)) {
+            const seededItem: CameraItem = {
+              ...def,
+              isActive: legacy80.isActive,
+              blemishNote: legacy80.blemishNote || '',
+              realCameraImages: sanitizeRealCameraImages(legacy80.realCameraImages),
+            };
+            batch.set(doc(db, 'cameras', sanitizeId(def.id)), serializeCameraForCloud(seededItem));
+            existingCamMap.set(def.id, seededItem);
+            seededCameras += 1;
+            batchWrites += 1;
+          }
+        }
+        if (!openLegacyCamIds.has('cam_canon_ixus_80_is')) {
+          batch.delete(doc(db, 'cameras', 'cam_canon_ixus_80_is'));
+          existingCamMap.delete('cam_canon_ixus_80_is');
+          batchWrites += 1;
+        }
+      }
     }
 
     if (!settingsSnap.exists()) {
@@ -1957,8 +2007,8 @@ export async function ensureCloudSeededOnAdminLogin(): Promise<{
 
     if (batchWrites > 0) {
       await batch.commit();
-      writeCamerasDb(sortCamerasCatalog(Array.from(existingCamMap.values())));
     }
+    writeCamerasDb(sortCamerasCatalog(Array.from(existingCamMap.values())));
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'cameras');
   }
@@ -2251,19 +2301,18 @@ export async function updateCameraBlemishAdmin(
 
   if (db) {
     try {
-      const snap = await getDoc(doc(db, 'cameras', cameraId));
-      const base = snap.exists()
-        ? normalizeCameraFromCloud({ ...(snap.data() as CameraItem), id: cameraId })
-        : DEFAULT_CAMERA_MAP.get(cameraId);
-      if (!base) throw new Error('ไม่พบรุ่นกล้องที่ต้องการบันทึกตำหนิ');
+      const docId = sanitizeId(cameraId);
+      const snap = await getDoc(doc(db, 'cameras', docId));
+      if (!snap.exists()) throw new Error('ไม่พบรุ่นกล้องที่ต้องการบันทึกตำหนิ');
+      const base = normalizeCameraFromCloud({ ...(snap.data() as CameraItem), id: docId });
       const nextCam: CameraItem = {
         ...base,
         blemishNote: cleanNote,
         updatedAt: new Date().toISOString(),
       };
-      await setDoc(doc(db, 'cameras', cameraId), serializeCameraForCloud(nextCam));
+      await setDoc(doc(db, 'cameras', docId), serializeCameraForCloud(nextCam));
       const localCams = readCamerasDb();
-      const idx = localCams.findIndex((c) => c.id === cameraId);
+      const idx = localCams.findIndex((c) => c.id === docId);
       if (idx >= 0) localCams[idx] = nextCam;
       else localCams.push(nextCam);
       writeCamerasDb(localCams);
@@ -2296,31 +2345,21 @@ export async function updateCameraRealPhotosAdmin(
 
   if (db) {
     try {
-      const camSnap = await getDocs(query(collection(db, 'cameras'), limit(60)));
-      const map = new Map<string, CameraItem>(
-        camSnap.docs.map((d) => [d.id, normalizeCameraFromCloud({ ...(d.data() as CameraItem), id: d.id })]),
-      );
-      const batch = writeBatch(db);
-      for (const def of DEFAULT_CAMERAS) {
-        if (!map.has(def.id)) {
-          const seeded = { ...def, updatedAt: new Date().toISOString() };
-          map.set(def.id, seeded);
-          if (def.id !== cameraId) {
-            batch.set(doc(db, 'cameras', def.id), serializeCameraForCloud(seeded));
-          }
-        }
-      }
-      const target = map.get(cameraId);
-      if (!target) throw new Error('ไม่พบรุ่นกล้องที่ต้องการแนบรูปจริง');
+      const docId = sanitizeId(cameraId);
+      const snap = await getDoc(doc(db, 'cameras', docId));
+      if (!snap.exists()) throw new Error('ไม่พบรุ่นกล้องที่ต้องการแนบรูปจริง');
+      const target = normalizeCameraFromCloud({ ...(snap.data() as CameraItem), id: docId });
       const nextCam: CameraItem = {
         ...target,
         realCameraImages: cleanImages,
         updatedAt: new Date().toISOString(),
       };
-      map.set(cameraId, nextCam);
-      batch.set(doc(db, 'cameras', cameraId), serializeCameraForCloud(nextCam));
-      await batch.commit();
-      writeCamerasDb(sortCamerasCatalog(Array.from(map.values())));
+      await setDoc(doc(db, 'cameras', docId), serializeCameraForCloud(nextCam));
+      const localCams = readCamerasDb();
+      const idx = localCams.findIndex((c) => c.id === docId);
+      if (idx >= 0) localCams[idx] = nextCam;
+      else localCams.push(nextCam);
+      writeCamerasDb(sortCamerasCatalog(localCams));
       return nextCam;
     } catch (err) {
       if (err instanceof Error && err.message.includes('ไม่พบรุ่นกล้อง')) throw err;
@@ -2346,34 +2385,22 @@ export async function toggleCameraActiveAdmin(cameraId: string): Promise<CameraI
 
   if (db) {
     try {
-      const allSnap = await getDocs(query(collection(db, 'cameras'), limit(60)));
-      const map = new Map<string, CameraItem>(
-        allSnap.docs.map((d) => [d.id, normalizeCameraFromCloud({ ...(d.data() as CameraItem), id: d.id })]),
-      );
-
-      const batch = writeBatch(db);
-      for (const def of DEFAULT_CAMERAS) {
-        if (!map.has(def.id)) {
-          const seeded = { ...def, updatedAt: new Date().toISOString() };
-          map.set(def.id, seeded);
-          if (def.id !== cameraId) {
-            batch.set(doc(db, 'cameras', sanitizeId(def.id)), serializeCameraForCloud(seeded));
-          }
-        }
-      }
-
-      const current = map.get(cameraId);
-      if (!current) throw new Error('ไม่พบรุ่นกล้องที่ต้องการอัปเดตสถานะ');
+      const docId = sanitizeId(cameraId);
+      const snap = await getDoc(doc(db, 'cameras', docId));
+      if (!snap.exists()) throw new Error('ไม่พบรุ่นกล้องที่ต้องการอัปเดตสถานะ');
+      const current = normalizeCameraFromCloud({ ...(snap.data() as CameraItem), id: docId });
       const nextActive = current.isActive === false;
       const nextCam: CameraItem = {
         ...current,
         isActive: nextActive,
         updatedAt: new Date().toISOString(),
       };
-      map.set(cameraId, nextCam);
-      batch.set(doc(db, 'cameras', sanitizeId(cameraId)), serializeCameraForCloud(nextCam));
-      await batch.commit();
-      writeCamerasDb(sortCamerasCatalog(Array.from(map.values())));
+      await setDoc(doc(db, 'cameras', docId), serializeCameraForCloud(nextCam));
+      const localCams = readCamerasDb();
+      const idx = localCams.findIndex((c) => c.id === docId);
+      if (idx >= 0) localCams[idx] = nextCam;
+      else localCams.push(nextCam);
+      writeCamerasDb(sortCamerasCatalog(localCams));
       return nextCam;
     } catch (err) {
       if (err instanceof Error && err.message.includes('ไม่พบรุ่นกล้อง')) throw err;
@@ -2397,20 +2424,25 @@ export async function toggleCameraActiveAdmin(cameraId: string): Promise<CameraI
 
 export async function deleteCameraAdmin(cameraId: string): Promise<void> {
   assertAdminUnlocked();
+  const docId = sanitizeId(cameraId);
   if (db) {
     try {
-      const snap = await getDocs(query(collection(db, 'cameras'), limit(5)));
+      const snap = await getDocs(query(collection(db, 'cameras'), limit(60)));
       if (snap.size <= 1) {
         throw new Error('ไม่สามารถลบกล้องรุ่นสุดท้ายได้ ต้องมีกล้องอย่างน้อย 1 รุ่นในระบบ');
       }
-      await deleteDoc(doc(db, 'cameras', cameraId));
+      await deleteDoc(doc(db, 'cameras', docId));
+      const remainingLocal = readCamerasDb().filter((c) => c.id !== cameraId && c.id !== docId);
+      if (remainingLocal.length > 0) {
+        writeCamerasDb(remainingLocal);
+      }
       return;
     } catch (err) {
       if (err instanceof Error && err.message.includes('ไม่สามารถลบกล้องรุ่นสุดท้าย')) throw err;
       handleFirestoreError(err, OperationType.DELETE, `cameras/${cameraId}`);
     }
   }
-  const cameras = readCamerasDb().filter((c) => c.id !== cameraId);
+  const cameras = readCamerasDb().filter((c) => c.id !== cameraId && c.id !== docId);
   if (cameras.length === 0) {
     throw new Error('ไม่สามารถลบกล้องรุ่นสุดท้ายได้ ต้องมีกล้องอย่างน้อย 1 รุ่นในระบบ');
   }

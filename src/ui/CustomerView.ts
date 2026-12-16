@@ -136,6 +136,7 @@ export class CustomerController {
     private onOpenAdminGate: () => void,
     private onStateChange: () => void,
     private onRefreshAvailability?: () => Promise<void>,
+    private onOptimisticSlotAdded?: (slot: PublicAvailabilitySlot) => void,
   ) {}
 
   private getSelectedCamera(): CameraItem {
@@ -186,6 +187,93 @@ export class CustomerController {
       return { startIso: tr.queueStartIso, endIso: tr.queueEndIso };
     }
     return { startIso, endIso };
+  }
+
+  private doesSlotFit(
+    cam: CameraItem,
+    dateKey: string,
+    hour: number,
+    minute: number,
+    rentalType: RentalType,
+    durationCount: number,
+    slots: readonly PublicAvailabilitySlot[],
+  ): boolean {
+    if (cam.isActive === false || isCameraLockedUntilReturned(cam, slots)) return false;
+    const ret = computeReturnDateTime(dateKey, hour, rentalType, durationCount, minute);
+    const effRange = this.getQueueRangeForHandoff(dateKey, ret.returnDateKey, ret.startIso, ret.endIso);
+    return countBookedUnitsForRange(cam.id, effRange.startIso, effRange.endIso, slots) < cam.totalUnits;
+  }
+
+  private findFirstAvailableStartForDuration(
+    cam: CameraItem,
+    dateKey: string,
+    rentalType: RentalType,
+    durationCount: number,
+    slots: readonly PublicAvailabilitySlot[],
+    preferredHour = this.startHour,
+  ): { hour: number; minute: number } | null {
+    if (cam.isActive === false || isCameraLockedUntilReturned(cam, slots)) return null;
+    const anchor = Math.max(0, Math.min(23, Number(preferredHour) || 0));
+    const hoursOrder = [...OPERATING_HOURS.slice(anchor), ...OPERATING_HOURS.slice(0, anchor)];
+    const minutesOrder = [0, 15, 30, 45, 5, 10, 20, 25, 35, 40, 50, 55];
+
+    if (this.doesSlotFit(cam, dateKey, anchor, this.startMinute, rentalType, durationCount, slots)) {
+      return { hour: anchor, minute: this.startMinute };
+    }
+    for (const h of hoursOrder) {
+      for (const m of minutesOrder) {
+        if (this.doesSlotFit(cam, dateKey, h, m, rentalType, durationCount, slots)) {
+          return { hour: h, minute: m };
+        }
+      }
+    }
+    return null;
+  }
+
+  private snapToFirstAvailableSlot(cameras: CameraItem[], preferredHour?: number): void {
+    const todayKey = getTodayDateKey();
+    if (!this.dateKey || this.dateKey < todayKey) {
+      this.dateKey = todayKey;
+    }
+    let cam = cameras.find((c) => c.id === this.selectedCameraId);
+    if (!cam) {
+      this.selectedCameraId = '';
+      cam = cameras.find((c) => c.isActive !== false) || cameras[0];
+    }
+    if (this.rentalType === 'hourly' && this.durationCount < 3) {
+      this.durationCount = 3;
+    } else if (this.rentalType === 'daily' && this.durationCount < 1) {
+      this.durationCount = 1;
+    }
+    if (!cam || cam.isActive === false) return;
+    const slots = this.getSlots();
+    if (isCameraLockedUntilReturned(cam, slots)) return;
+    const targetHour = preferredHour ?? this.startHour;
+    if (
+      this.doesSlotFit(
+        cam,
+        this.dateKey,
+        this.startHour,
+        this.startMinute,
+        this.rentalType,
+        this.durationCount,
+        slots,
+      )
+    ) {
+      return;
+    }
+    const found = this.findFirstAvailableStartForDuration(
+      cam,
+      this.dateKey,
+      this.rentalType,
+      this.durationCount,
+      slots,
+      targetHour,
+    );
+    if (found) {
+      this.startHour = found.hour;
+      this.startMinute = found.minute;
+    }
   }
 
   private computePricing(
@@ -767,28 +855,29 @@ export class CustomerController {
                       .map((d) => {
                         const pkgPrice = computeCameraRentalPrice(selectedCam, this.rentalType, d);
                         const unitLabel = this.rentalType === 'hourly' ? 'ชม.' : 'วัน';
-                        const rangeCheck = computeReturnDateTime(
+                        const slots = this.getSlots();
+                        const fitsAtCurrentStart = this.doesSlotFit(
+                          selectedCam,
                           this.dateKey,
                           this.startHour,
+                          this.startMinute,
                           this.rentalType,
                           d,
-                          this.startMinute,
+                          slots,
                         );
-                        const effRange = this.getQueueRangeForHandoff(
-                          this.dateKey,
-                          rangeCheck.returnDateKey,
-                          rangeCheck.startIso,
-                          rangeCheck.endIso,
-                        );
-                        const bookedForDur = countBookedUnitsForRange(
-                          selectedCam.id,
-                          effRange.startIso,
-                          effRange.endIso,
-                          this.getSlots(),
-                        );
-                        const isDurFull =
-                          selectedCamLocked || bookedForDur >= selectedCam.totalUnits;
-                        return `<option value="${d}" ${this.durationCount === d ? 'selected' : ''} ${isDurFull ? 'disabled' : ''}>${d} ${unitLabel} — ${formatTHB(pkgPrice)}${isDurFull ? ' (เต็ม)' : ''}</option>`;
+                        const fitsAnywhere =
+                          fitsAtCurrentStart ||
+                          Boolean(
+                            this.findFirstAvailableStartForDuration(
+                              selectedCam,
+                              this.dateKey,
+                              this.rentalType,
+                              d,
+                              slots,
+                            ),
+                          );
+                        const isDurFull = selectedCamClosed || selectedCamLocked || !fitsAnywhere;
+                        return `<option value="${d}" ${this.durationCount === d ? 'selected' : ''} ${isDurFull ? 'disabled' : ''}>${d} ${unitLabel} — ${formatTHB(pkgPrice)}${isDurFull ? ' (เต็ม)' : !fitsAtCurrentStart ? ' (มีเวลาว่างอื่น)' : ''}</option>`;
                       })
                       .join('')}
                   </select>
@@ -808,30 +897,32 @@ export class CustomerController {
                     .map((d) => {
                       const activePkg = this.durationCount === d;
                       const pkgPrice = computeCameraRentalPrice(selectedCam, this.rentalType, d);
-                      const rangeCheck = computeReturnDateTime(
+                      const slots = this.getSlots();
+                      const fitsAtCurrentStart = this.doesSlotFit(
+                        selectedCam,
                         this.dateKey,
                         this.startHour,
+                        this.startMinute,
                         this.rentalType,
                         d,
-                        this.startMinute,
+                        slots,
                       );
-                      const effRange = this.getQueueRangeForHandoff(
-                        this.dateKey,
-                        rangeCheck.returnDateKey,
-                        rangeCheck.startIso,
-                        rangeCheck.endIso,
-                      );
-                      const bookedForDur = countBookedUnitsForRange(
-                        selectedCam.id,
-                        effRange.startIso,
-                        effRange.endIso,
-                        this.getSlots(),
-                      );
-                      const isDurFull = selectedCamLocked || bookedForDur >= selectedCam.totalUnits;
+                      const fitsAnywhere =
+                        fitsAtCurrentStart ||
+                        Boolean(
+                          this.findFirstAvailableStartForDuration(
+                            selectedCam,
+                            this.dateKey,
+                            this.rentalType,
+                            d,
+                            slots,
+                          ),
+                        );
+                      const isDurFull = selectedCamClosed || selectedCamLocked || !fitsAnywhere;
                       return `<button type="button" data-pick-duration="${d}" ${isDurFull ? 'disabled' : ''} class="rounded-lg border px-2.5 py-1 transition-colors ${
                         activePkg
-                          ? isDurFull
-                            ? 'border-rose-600 bg-rose-600 text-white font-semibold cursor-not-allowed'
+                          ? isDurFull || !fitsAtCurrentStart
+                            ? 'border-rose-600 bg-rose-600 text-white font-semibold'
                             : 'border-[#B9375E] bg-[#B9375E] text-white font-semibold'
                           : isDurFull
                             ? 'border-rose-200 bg-rose-50 text-rose-500 cursor-not-allowed opacity-85'
@@ -1139,13 +1230,27 @@ export class CustomerController {
 
               ${
                 step1Unavailable
-                  ? `<div class="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                  ? `<div class="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 space-y-2">
+                      <p>
+                        ${
+                          selectedCamClosed
+                            ? `กล้อง ${escapeHtml(selectedCam.name)} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`
+                            : selectedCamLocked
+                              ? `กล้อง ${escapeHtml(selectedCam.name)} กำลังอยู่ระหว่างการเช่า (เต็ม)`
+                              : this.rentalType === 'daily' && daySchedule.freeHours.length > 0
+                                ? `วันที่ ${escapeHtml(this.dateKey)} มีคิวจองบางช่วงเวลา จึงเช่าเหมาเต็มวันไม่ได้ (เหลือช่วงว่าง ${escapeHtml(daySchedule.freeRangesLabel)})`
+                                : `ช่วงวันและเวลาที่เลือกคิวเต็มแล้ว กรุณาเปลี่ยนวัน เวลา หรือรุ่นกล้อง`
+                        }
+                      </p>
                       ${
-                        selectedCamClosed
-                          ? `กล้อง ${escapeHtml(selectedCam.name)} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`
-                          : selectedCamLocked
-                            ? `กล้อง ${escapeHtml(selectedCam.name)} กำลังอยู่ระหว่างการเช่า (เต็ม)`
-                            : `ช่วงวันและเวลาที่เลือกคิวเต็มแล้ว กรุณาเปลี่ยนวัน เวลา หรือรุ่นกล้อง`
+                        this.rentalType === 'daily' &&
+                        !selectedCamClosed &&
+                        !selectedCamLocked &&
+                        daySchedule.freeHours.length > 0
+                          ? `<button type="button" data-switch-hourly-available="1" class="inline-flex items-center rounded-full bg-[#B9375E] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#9E2B4D] transition-colors">
+                              สลับเป็นเช่ารายชั่วโมงช่วงเวลาที่ว่าง →
+                            </button>`
+                          : ''
                       }
                     </div>`
                   : ''
@@ -1430,6 +1535,13 @@ export class CustomerController {
 
   render(): string {
     const cameras = this.getCameras();
+    if (this.selectedCameraId && !cameras.some((c) => c.id === this.selectedCameraId)) {
+      this.selectedCameraId = '';
+    }
+    const todayKey = getTodayDateKey();
+    if (!this.dateKey || this.dateKey < todayKey) {
+      this.dateKey = todayKey;
+    }
     const seeded = this.getCamerasSeeded();
     const settings = this.getSettings();
     const loyalty = this.loyaltySummary;
@@ -3138,6 +3250,9 @@ export class CustomerController {
       this.appliedPromo = null;
       this.promoInput = '';
       this.loyaltySummary = null;
+      if (receipt.createdSlot) {
+        this.onOptimisticSlotAdded?.(receipt.createdSlot);
+      }
       void this.onRefreshAvailability?.();
       showToast(
         wasShipping
@@ -3331,6 +3446,7 @@ export class CustomerController {
           return;
         }
         this.selectedCameraId = id;
+        this.snapToFirstAvailableSlot(cameras);
         this.bookingStep = 1;
         this.onStateChange();
         void this.onRefreshAvailability?.();
@@ -3385,6 +3501,7 @@ export class CustomerController {
           }
         }
 
+        this.snapToFirstAvailableSlot(cameras);
         this.bookingStep = 1;
         this.onStateChange();
         void this.onRefreshAvailability?.();
@@ -3405,6 +3522,7 @@ export class CustomerController {
           return;
         }
         this.selectedCameraId = id;
+        this.snapToFirstAvailableSlot(cameras);
         this.onStateChange();
       });
     });
@@ -3467,6 +3585,7 @@ export class CustomerController {
           return;
         }
         this.selectedCameraId = this.toneModalCamId;
+        this.snapToFirstAvailableSlot(cameras);
       }
       this.toneModalCamId = null;
       this.activeToneImgIdx = 0;
@@ -3573,6 +3692,7 @@ export class CustomerController {
         const dk = btn.dataset.catalogQuickDate;
         if (dk) {
           this.dateKey = dk;
+          this.snapToFirstAvailableSlot(cameras);
           this.onStateChange();
         }
       });
@@ -3580,6 +3700,7 @@ export class CustomerController {
 
     root.querySelector('#catalog-queue-date-input')?.addEventListener('change', (e) => {
       this.dateKey = (e.currentTarget as HTMLInputElement).value || getTodayDateKey();
+      this.snapToFirstAvailableSlot(cameras);
       this.onStateChange();
     });
 
@@ -3593,6 +3714,7 @@ export class CustomerController {
         return;
       }
       this.selectedCameraId = nextId;
+      this.snapToFirstAvailableSlot(cameras);
       this.onStateChange();
     });
 
@@ -3603,12 +3725,51 @@ export class CustomerController {
         if (this.rentalType !== 'daily') {
           this.useFreeSixth = false;
         }
+        this.snapToFirstAvailableSlot(cameras);
+        this.onStateChange();
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-switch-hourly-available]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cam = this.getSelectedCamera();
+        const slots = this.getSlots();
+        this.rentalType = 'hourly';
+        this.useFreeSixth = false;
+        const durationsDesc = [...HOURLY_PACKAGE_DURATIONS].reverse();
+        const minFirst = HOURLY_PACKAGE_DURATIONS;
+        let pickedDur = 3;
+        let snapped = this.findFirstAvailableStartForDuration(cam, this.dateKey, 'hourly', 3, slots);
+        if (!snapped) {
+          for (const d of durationsDesc) {
+            const cand = this.findFirstAvailableStartForDuration(cam, this.dateKey, 'hourly', d, slots);
+            if (cand) {
+              pickedDur = d;
+              snapped = cand;
+              break;
+            }
+          }
+        } else {
+          pickedDur = minFirst[0];
+        }
+        this.durationCount = pickedDur;
+        if (snapped) {
+          this.startHour = snapped.hour;
+          this.startMinute = snapped.minute;
+          showToast(
+            `สลับเป็นเช่ารายชั่วโมง ${pickedDur} ชม. เริ่ม ${String(snapped.hour).padStart(2, '0')}:${String(snapped.minute).padStart(2, '0')} น. ให้แล้ว`,
+            'success',
+          );
+        } else {
+          showToast('ช่วงว่างที่เหลือสั้นกว่า 3 ชม. กรุณาลองเลือกวันถัดไปหรือรุ่นอื่นค่ะ', 'warning');
+        }
         this.onStateChange();
       });
     });
 
     root.querySelector('#booking-date-input')?.addEventListener('change', (e) => {
       this.dateKey = (e.currentTarget as HTMLInputElement).value || getTodayDateKey();
+      this.snapToFirstAvailableSlot(cameras);
       this.onStateChange();
     });
 
@@ -3617,6 +3778,7 @@ export class CustomerController {
         const dk = btn.dataset.pickQueueDay;
         if (dk) {
           this.dateKey = dk;
+          this.snapToFirstAvailableSlot(cameras);
           this.onStateChange();
         }
       });
@@ -3626,23 +3788,14 @@ export class CustomerController {
       const nextHour = Number((e.currentTarget as HTMLSelectElement).value);
       const cam = this.getSelectedCamera();
       const slots = this.getSlots();
-      const rangeCheck = computeReturnDateTime(
-        this.dateKey,
-        nextHour,
-        this.rentalType,
-        this.durationCount,
-        this.startMinute,
-      );
-      const overlap = countBookedUnitsForRange(cam.id, rangeCheck.startIso, rangeCheck.endIso, slots);
-      if (!isCameraLockedUntilReturned(cam, slots) && overlap < cam.totalUnits) {
+      if (this.doesSlotFit(cam, this.dateKey, nextHour, this.startMinute, this.rentalType, this.durationCount, slots)) {
         this.startHour = nextHour;
         this.onStateChange();
         return;
       }
-      const fallbackMinute = OPERATING_MINUTES.find((m) => {
-        const r = computeReturnDateTime(this.dateKey, nextHour, this.rentalType, this.durationCount, m);
-        return countBookedUnitsForRange(cam.id, r.startIso, r.endIso, slots) < cam.totalUnits;
-      });
+      const fallbackMinute = OPERATING_MINUTES.find((m) =>
+        this.doesSlotFit(cam, this.dateKey, nextHour, m, this.rentalType, this.durationCount, slots),
+      );
       if (!isCameraLockedUntilReturned(cam, slots) && fallbackMinute !== undefined) {
         this.startHour = nextHour;
         this.startMinute = fallbackMinute;
@@ -3657,15 +3810,7 @@ export class CustomerController {
       const nextMinute = Number((e.currentTarget as HTMLSelectElement).value);
       const cam = this.getSelectedCamera();
       const slots = this.getSlots();
-      const rangeCheck = computeReturnDateTime(
-        this.dateKey,
-        this.startHour,
-        this.rentalType,
-        this.durationCount,
-        nextMinute,
-      );
-      const overlap = countBookedUnitsForRange(cam.id, rangeCheck.startIso, rangeCheck.endIso, slots);
-      if (isCameraLockedUntilReturned(cam, slots) || overlap >= cam.totalUnits) {
+      if (!this.doesSlotFit(cam, this.dateKey, this.startHour, nextMinute, this.rentalType, this.durationCount, slots)) {
         showToast('ช่วงเวลานี้คิวเต็มแล้ว กรุณาเลือกนาทีหรือเวลาอื่น', 'warning');
         this.onStateChange();
         return;
@@ -3678,26 +3823,24 @@ export class CustomerController {
       const nextDur = Number((e.currentTarget as HTMLSelectElement).value);
       const cam = this.getSelectedCamera();
       const slots = this.getSlots();
-      const rangeCheck = computeReturnDateTime(
-        this.dateKey,
-        this.startHour,
-        this.rentalType,
-        nextDur,
-        this.startMinute,
-      );
-      const effRange = this.getQueueRangeForHandoff(
-        this.dateKey,
-        rangeCheck.returnDateKey,
-        rangeCheck.startIso,
-        rangeCheck.endIso,
-      );
-      const overlap = countBookedUnitsForRange(cam.id, effRange.startIso, effRange.endIso, slots);
-      if (isCameraLockedUntilReturned(cam, slots) || overlap >= cam.totalUnits) {
-        showToast('ช่วงวัน-เวลาที่เลือกคิวเต็มแล้ว กรุณาเลือกเวลาอื่น', 'warning');
+      if (this.doesSlotFit(cam, this.dateKey, this.startHour, this.startMinute, this.rentalType, nextDur, slots)) {
+        this.durationCount = nextDur;
         this.onStateChange();
         return;
       }
-      this.durationCount = nextDur;
+      const altStart = this.findFirstAvailableStartForDuration(cam, this.dateKey, this.rentalType, nextDur, slots);
+      if (altStart) {
+        this.durationCount = nextDur;
+        this.startHour = altStart.hour;
+        this.startMinute = altStart.minute;
+        showToast(
+          `เลือกแพ็กเกจ ${nextDur} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'} และปรับเวลาว่างเป็น ${String(altStart.hour).padStart(2, '0')}:${String(altStart.minute).padStart(2, '0')} น. ให้แล้ว`,
+          'pink',
+        );
+        this.onStateChange();
+        return;
+      }
+      showToast('ช่วงวัน-เวลาที่เลือกคิวเต็มแล้ว กรุณาเลือกเวลาอื่น', 'warning');
       this.onStateChange();
     });
 
@@ -3706,26 +3849,24 @@ export class CustomerController {
         const nextDur = Math.max(1, Number(btn.dataset.pickDuration) || 1);
         const cam = this.getSelectedCamera();
         const slots = this.getSlots();
-        const rangeCheck = computeReturnDateTime(
-          this.dateKey,
-          this.startHour,
-          this.rentalType,
-          nextDur,
-          this.startMinute,
-        );
-        const effRange = this.getQueueRangeForHandoff(
-          this.dateKey,
-          rangeCheck.returnDateKey,
-          rangeCheck.startIso,
-          rangeCheck.endIso,
-        );
-        const overlap = countBookedUnitsForRange(cam.id, effRange.startIso, effRange.endIso, slots);
-        if (isCameraLockedUntilReturned(cam, slots) || overlap >= cam.totalUnits) {
-          showToast('แพ็กเกจช่วงเวลานี้คิวเต็มแล้ว กรุณาเลือกวันหรือเวลาอื่น', 'warning');
+        if (this.doesSlotFit(cam, this.dateKey, this.startHour, this.startMinute, this.rentalType, nextDur, slots)) {
+          this.durationCount = nextDur;
+          this.onStateChange();
           return;
         }
-        this.durationCount = nextDur;
-        this.onStateChange();
+        const altStart = this.findFirstAvailableStartForDuration(cam, this.dateKey, this.rentalType, nextDur, slots);
+        if (altStart) {
+          this.durationCount = nextDur;
+          this.startHour = altStart.hour;
+          this.startMinute = altStart.minute;
+          showToast(
+            `เลือกแพ็กเกจ ${nextDur} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'} และปรับเวลาว่างเป็น ${String(altStart.hour).padStart(2, '0')}:${String(altStart.minute).padStart(2, '0')} น. ให้แล้ว`,
+            'pink',
+          );
+          this.onStateChange();
+          return;
+        }
+        showToast('แพ็กเกจช่วงเวลานี้คิวเต็มแล้ว กรุณาเลือกวันหรือเวลาอื่น', 'warning');
       });
     });
 
@@ -3736,19 +3877,48 @@ export class CustomerController {
         const slots = this.getSlots();
         const nextDur = this.rentalType !== 'hourly' || this.durationCount < 3 ? 3 : this.durationCount;
         const bookedAtH = countBookedUnitsAtHour(cam.id, this.dateKey, pickedHour, slots);
-        const rangeCheck = computeReturnDateTime(this.dateKey, pickedHour, 'hourly', nextDur, 0);
-        const overlap = countBookedUnitsForRange(cam.id, rangeCheck.startIso, rangeCheck.endIso, slots);
         if (isCameraLockedUntilReturned(cam, slots) || bookedAtH >= cam.totalUnits) {
           showToast('เวลานี้คิวเต็มแล้ว กรุณาเลือกเวลาอื่น', 'warning');
           return;
         }
+
+        const minutesOrder = [0, 15, 30, 45, 5, 10, 20, 25, 35, 40, 50, 55];
+        let chosenDur = nextDur;
+        let chosenMin = minutesOrder.find((m) =>
+          this.doesSlotFit(cam, this.dateKey, pickedHour, m, 'hourly', nextDur, slots),
+        );
+        let autoAdjustedDur = false;
+
+        if (chosenMin === undefined) {
+          for (const d of [...HOURLY_PACKAGE_DURATIONS].reverse()) {
+            const fitM = minutesOrder.find((m) =>
+              this.doesSlotFit(cam, this.dateKey, pickedHour, m, 'hourly', d, slots),
+            );
+            if (fitM !== undefined) {
+              chosenDur = d;
+              chosenMin = fitM;
+              autoAdjustedDur = d !== nextDur;
+              break;
+            }
+          }
+        }
+
         this.rentalType = 'hourly';
-        this.durationCount = nextDur;
+        this.durationCount = chosenDur;
         this.useFreeSixth = false;
         this.startHour = pickedHour;
-        this.startMinute = 0;
-        if (overlap >= cam.totalUnits) {
-          showToast(`เริ่ม ${String(pickedHour).padStart(2, '0')}:00 น. ช่วง ${nextDur} ชม. ซ้อนคิวเต็ม กรุณาปรับจำนวนชั่วโมง`, 'warning');
+        this.startMinute = chosenMin ?? 0;
+
+        if (chosenMin === undefined) {
+          showToast(
+            `เริ่ม ${String(pickedHour).padStart(2, '0')}:00 น. มีช่วงว่างน้อยกว่า 3 ชม. (ซ้อนคิวถัดไป) กรุณาเลือกชั่วโมงอื่น`,
+            'warning',
+          );
+        } else if (autoAdjustedDur) {
+          showToast(
+            `เริ่ม ${String(pickedHour).padStart(2, '0')}:${String(chosenMin).padStart(2, '0')} น. ปรับเป็น ${chosenDur} ชม. ให้พอดีก่อนคิวถัดไป`,
+            'pink',
+          );
         }
         this.onStateChange();
       });
@@ -3759,6 +3929,9 @@ export class CustomerController {
     });
 
     root.querySelector('#step2-quick-phone-btn')?.addEventListener('click', () => {
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       const input = root.querySelector('#step2-quick-phone-input') as HTMLInputElement | null;
       void runLoyaltyCheck(input?.value || this.loyaltyPhoneInput || this.phone || '');
     });
@@ -3769,21 +3942,33 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-extra-bat')?.addEventListener('change', (e) => {
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       this.extraBatteries = Number((e.currentTarget as HTMLSelectElement).value);
       this.onStateChange();
     });
 
     root.querySelector('#booking-rent-reflex')?.addEventListener('change', (e) => {
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       this.rentReflex = (e.currentTarget as HTMLInputElement).checked;
       this.onStateChange();
     });
 
     root.querySelector('#booking-redeem-points-select')?.addEventListener('change', (e) => {
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       this.pointsToRedeem = Math.max(0, Number((e.currentTarget as HTMLSelectElement).value) || 0);
       this.onStateChange();
     });
 
     root.querySelector('#booking-free-sixth')?.addEventListener('change', (e) => {
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       this.useFreeSixth = (e.currentTarget as HTMLInputElement).checked;
       if (this.useFreeSixth) {
         this.appliedPromo = null;
@@ -3798,6 +3983,9 @@ export class CustomerController {
 
     root.querySelector('#booking-apply-promo-btn')?.addEventListener('click', async () => {
       if (this.isApplyingPromo) return;
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       const code = this.promoInput.trim().toUpperCase();
       if (!code) {
         showToast('กรุณากรอกโค้ดส่วนลดที่ได้รับจากทางร้าน', 'warning');
@@ -3828,6 +4016,9 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-clear-promo-btn')?.addEventListener('click', () => {
+      if (this.bookingStep === 2) {
+        this.syncStep3FormFields(root);
+      }
       this.appliedPromo = null;
       this.promoInput = '';
       this.onStateChange();
@@ -3841,6 +4032,9 @@ export class CustomerController {
         const nextMethod = btn.dataset.chooseBookingHandoff as 'grab' | 'pickup' | 'shipping';
         if (nextMethod === 'grab' || nextMethod === 'pickup' || nextMethod === 'shipping') {
           this.handoffMethod = nextMethod;
+          if (this.bookingStep === 1) {
+            this.snapToFirstAvailableSlot(cameras);
+          }
           this.onStateChange();
         }
       });
@@ -3905,6 +4099,9 @@ export class CustomerController {
     // Document uploads (hardware-accelerated compression + instant visual feedback)
     root.querySelectorAll<HTMLInputElement>('[data-upload-doc]').forEach((input) => {
       input.addEventListener('change', async () => {
+        if (this.bookingStep === 2) {
+          this.syncStep3FormFields(root);
+        }
         if (!this.damageLiabilityAccepted) {
           input.value = '';
           showToast('กรุณาติ๊กยอมรับชดใช้ค่าเสียหายในการเช่าด้านบนก่อน จึงจะส่งเอกสารได้', 'warning');

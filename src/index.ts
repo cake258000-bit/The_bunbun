@@ -90,6 +90,7 @@ class BunnyCammyPOSApp {
       },
       () => this.scheduleRender(),
       () => this.loadPublicData({ availability: true }),
+      (slot) => this.addOptimisticPublicSlot(slot),
     );
 
     installGlobalErrorBoundary(() => this.disposeLiveSubscriptions());
@@ -97,6 +98,13 @@ class BunnyCammyPOSApp {
     void this.loadPublicData();
     this.bindHiddenAdminShortcut();
     this.bindForegroundRefresh();
+    this.scheduleRender();
+  }
+
+  private addOptimisticPublicSlot(slot: PublicAvailabilitySlot): void {
+    if (!this.publicSlots.some((s) => s.id === slot.id)) {
+      this.publicSlots = [slot, ...this.publicSlots];
+    }
     this.scheduleRender();
   }
 
