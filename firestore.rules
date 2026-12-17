@@ -116,7 +116,10 @@ service cloud.firestore {
           || (
             request.resource.data.status == 'reserved'
             && get(/databases/$(database)/documents/cameras/$(request.resource.data.cameraId)).data.isActive == true
-            && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+            && (
+              existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+              || exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+            )
           )
         );
       allow update: if isValidId(slotId)
@@ -260,7 +263,19 @@ service cloud.firestore {
                 && isValidPhoneHash(request.resource.data.phoneHash)
                 && exists(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash))
                 && get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.points >= request.resource.data.pointsRedeemed
-                && (!('usedFreeSixth' in request.resource.data) || request.resource.data.usedFreeSixth == false || get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.stamps >= (exists(/databases/$(database)/documents/settings/store_public) ? get(/databases/$(database)/documents/settings/store_public).data.get('stampsForFreeRental', 5) : 5))
+                && (
+                  !('usedFreeSixth' in request.resource.data)
+                  || request.resource.data.usedFreeSixth == false
+                  || (
+                    (
+                      exists(/databases/$(database)/documents/settings/store_public)
+                      && 'stampsForFreeRental' in get(/databases/$(database)/documents/settings/store_public).data
+                      && get(/databases/$(database)/documents/settings/store_public).data.stampsForFreeRental is int
+                    )
+                      ? get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.stamps >= get(/databases/$(database)/documents/settings/store_public).data.stampsForFreeRental
+                      : get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.stamps >= 5
+                  )
+                )
               )
             )
           )
@@ -286,6 +301,40 @@ service cloud.firestore {
           )
         );
 
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    match /booking_unit_photos/{bookingId} {
+      function isValidBookingUnitPhotos(data) {
+        return data.keys().hasAll([
+            'id', 'bookingId', 'cameraId', 'cameraName', 'photoUrls', 'capturedAtIso', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'bookingId', 'cameraId', 'cameraName', 'photoUrls', 'capturedAtIso', 'updatedAt'
+          ])
+          && isValidId(data.id)
+          && data.id == bookingId
+          && isValidId(data.bookingId)
+          && data.bookingId == bookingId
+          && isValidId(data.cameraId)
+          && data.cameraName is string && data.cameraName.size() >= 1 && data.cameraName.size() <= 100
+          && data.photoUrls is list
+          && data.photoUrls.size() <= 3
+          && (data.photoUrls.size() == 0 || (data.photoUrls[0] is string && data.photoUrls[0].size() >= 20 && data.photoUrls[0].size() <= 180000))
+          && (data.photoUrls.size() <= 1 || (data.photoUrls[1] is string && data.photoUrls[1].size() >= 20 && data.photoUrls[1].size() <= 180000))
+          && (data.photoUrls.size() <= 2 || (data.photoUrls[2] is string && data.photoUrls[2].size() >= 20 && data.photoUrls[2].size() <= 180000))
+          && data.capturedAtIso is string && data.capturedAtIso.size() <= 40
+          && data.updatedAt is timestamp;
+      }
+
+      // Non-PII exact Ticket ID lookup only; prevents enumeration while letting customers see admin-attached camera photos
+      allow get: if isValidId(bookingId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(bookingId)
+        && isAdmin()
+        && isValidBookingUnitPhotos(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(bookingId));
       allow delete: if isValidId(bookingId) && isAdmin();
     }
 

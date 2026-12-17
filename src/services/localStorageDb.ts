@@ -10,6 +10,7 @@ import {
   type AdminSecuritySettings,
   type AvailabilitySlot,
   type BookingOrder,
+  type BookingUnitPhotos,
   type BunnyBackupBundleV1,
   type CameraItem,
   type LocalStorageUsageStats,
@@ -35,6 +36,7 @@ export const LS_KEYS = {
   CAMERAS: 'bunny_pos_cameras_v1',
   SLOTS: 'bunny_pos_slots_v1',
   ORDERS: 'bunny_pos_orders_v1',
+  UNIT_PHOTOS: 'bunny_pos_unit_photos_v1',
   MEMBERS: 'bunny_pos_members_v1',
   PROMOS: 'bunny_pos_promos_v1',
   SETTINGS: 'bunny_pos_settings_v1',
@@ -249,6 +251,16 @@ export function readOrdersDb(): BookingOrder[] {
 
 export function writeOrdersDb(orders: BookingOrder[]): void {
   writeJson(LS_KEYS.ORDERS, orders);
+}
+
+export function readUnitPhotosDb(): Record<string, BookingUnitPhotos> {
+  const raw = readJson<unknown>(LS_KEYS.UNIT_PHOTOS, {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return raw as Record<string, BookingUnitPhotos>;
+}
+
+export function writeUnitPhotosDb(map: Record<string, BookingUnitPhotos>): void {
+  writeJson(LS_KEYS.UNIT_PHOTOS, map);
 }
 
 export function readMembersDb(): MemberProfile[] {

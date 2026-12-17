@@ -161,6 +161,7 @@ class BunnyCammyPOSApp {
   }
 
   private disposeLiveSubscriptions(): void {
+    this.customerCtrl.dispose();
     for (const unsub of this.liveUnsubscribers) {
       try {
         unsub();

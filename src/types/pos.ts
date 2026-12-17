@@ -157,6 +157,8 @@ export interface BookingOrder {
   pickupPhotoAt?: string;
   returnPhotoUrl?: string;
   returnPhotoAt?: string;
+  unitPhotoUrls?: string[];
+  unitPhotoCapturedAt?: string;
   idCardImage: string;
   selfieWithIdImage: string;
   paymentSlipImage: string;
@@ -166,6 +168,16 @@ export interface BookingOrder {
   pointsAwarded: boolean;
   adminNote?: string;
   createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BookingUnitPhotos {
+  id: string;
+  bookingId: string;
+  cameraId: string;
+  cameraName: string;
+  photoUrls: string[];
+  capturedAtIso: string;
   updatedAt?: unknown;
 }
 
@@ -283,8 +295,12 @@ export interface CustomerReceiptTicket {
   depositIncludedInTotal: boolean;
   status: BookingStatus;
   realCameraImages?: string[];
+  adminUnitPhotoUrls?: string[];
+  adminUnitPhotoCapturedAt?: string;
   pickupPhotoUrl?: string;
+  pickupPhotoAt?: string;
   returnPhotoUrl?: string;
+  returnPhotoAt?: string;
   lineTicketMessage: string;
   lineTicketUrl: string;
   createdAtIso: string;

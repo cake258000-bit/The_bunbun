@@ -271,6 +271,25 @@
         "pendingOrders", "lowBatteryAlerts", "topCamera", "summaryText",
         "sentByEmail", "createdAt"
       ]
+    },
+    "BookingUnitPhotos": {
+      "title": "BookingUnitPhotos",
+      "description": "Non-PII real physical camera photos snapped and attached by Admin after customer booking completes (accessible by exact bookingId)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cameraId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cameraName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "photoUrls": {
+          "type": "array",
+          "maxItems": 3,
+          "items": { "type": "string", "maxLength": 180000 }
+        },
+        "capturedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bookingId", "cameraId", "cameraName", "photoUrls", "capturedAtIso", "updatedAt"]
     }
   },
   "firestore": {
@@ -289,6 +308,10 @@
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
       "description": "Private customer rental orders with KYC documents and payment slip (write-only create for customers; read/update/delete restricted to admin)"
+    },
+    "/booking_unit_photos/{bookingId}": {
+      "schema": { "$ref": "#/entities/BookingUnitPhotos" },
+      "description": "Non-PII admin-attached real camera unit photos viewable by exact booking/ticket ID (list disabled)"
     },
     "/condition_submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/ConditionSubmission" },

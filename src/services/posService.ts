@@ -44,6 +44,7 @@ import {
   type AvailabilitySlot,
   type BookingOrder,
   type BookingStatus,
+  type BookingUnitPhotos,
   type BunnyBackupBundleV1,
   type CameraItem,
   type CustomerReceiptTicket,
@@ -85,6 +86,7 @@ import {
   readPromosDb,
   readSettingsDb,
   readSlotsDb,
+  readUnitPhotosDb,
   restoreFullBackupFromJson,
   sanitizeStoreMapUrl,
   writeAdminSecurityDb,
@@ -94,6 +96,7 @@ import {
   writePromosDb,
   writeSettingsDb,
   writeSlotsDb,
+  writeUnitPhotosDb,
 } from './localStorageDb';
 
 export {
@@ -553,6 +556,7 @@ export async function compressImageToDataUrl(
   maxDim = 420,
   quality = 0.44,
   maxDataUrlLen = 68000,
+  stampText?: string,
 ): Promise<string> {
   let bitmap: ImageBitmap | null = null;
   let source: CanvasImageSource;
@@ -610,6 +614,24 @@ export async function compressImageToDataUrl(
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
 
+      if (stampText && stampText.trim()) {
+        const fontSize = Math.max(11, Math.min(18, Math.round(canvas.width * 0.032)));
+        ctx.font = `600 ${fontSize}px sans-serif`;
+        const text = stampText.trim();
+        const metrics = ctx.measureText(text);
+        const padX = Math.round(fontSize * 0.65);
+        const padY = Math.round(fontSize * 0.42);
+        const boxW = Math.min(canvas.width - 12, Math.ceil(metrics.width) + padX * 2);
+        const boxH = fontSize + padY * 2;
+        const boxX = Math.max(6, canvas.width - boxW - 8);
+        const boxY = Math.max(6, canvas.height - boxH - 8);
+        ctx.fillStyle = 'rgba(20, 14, 18, 0.80)';
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, boxX + padX, boxY + boxH / 2, boxW - padX * 2);
+      }
+
       const out = await canvasToJpegDataUrlAsync(canvas, q);
       if (out.length <= maxDataUrlLen || attempt === 2) {
         return out;
@@ -626,6 +648,44 @@ export async function compressImageToDataUrl(
       // Ignore bitmap close errors
     }
   }
+}
+
+export async function compressConditionPhotoWithTimestamp(
+  file: File,
+  kind: 'pickup' | 'return',
+  maxDim = 560,
+  quality = 0.48,
+  maxDataUrlLen = 90000,
+): Promise<{ dataUrl: string; capturedAtIso: string }> {
+  const now = new Date();
+  const capturedAtIso = now.toISOString();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const beYear = now.getFullYear() + 543;
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  const kindLabel = kind === 'pickup' ? 'ก่อนใช้' : 'หลังใช้';
+  const stampText = `${kindLabel} · ${dd}/${mm}/${beYear} ${hh}:${min}`;
+  const dataUrl = await compressImageToDataUrl(file, maxDim, quality, maxDataUrlLen, stampText);
+  return { dataUrl, capturedAtIso };
+}
+
+export async function compressAdminUnitPhotoWithTimestamp(
+  file: File,
+  maxDim = 540,
+  quality = 0.48,
+  maxDataUrlLen = 85000,
+): Promise<{ dataUrl: string; capturedAtIso: string }> {
+  const now = new Date();
+  const capturedAtIso = now.toISOString();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const beYear = now.getFullYear() + 543;
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  const stampText = `รูปกล้องจริง · ${dd}/${mm}/${beYear} ${hh}:${min}`;
+  const dataUrl = await compressImageToDataUrl(file, maxDim, quality, maxDataUrlLen, stampText);
+  return { dataUrl, capturedAtIso };
 }
 
 // ============================================================================
@@ -1114,13 +1174,99 @@ function buildSanitizedReceiptTicket(
     depositIncludedInTotal: Boolean(order.depositIncludedInTotal),
     status: order.status,
     realCameraImages: sanitizeRealCameraImages(realCameraImages),
+    adminUnitPhotoUrls: sanitizeRealCameraImages(order.unitPhotoUrls),
+    adminUnitPhotoCapturedAt: order.unitPhotoCapturedAt,
     pickupPhotoUrl: order.pickupPhotoUrl,
+    pickupPhotoAt: order.pickupPhotoAt,
     returnPhotoUrl: order.returnPhotoUrl,
+    returnPhotoAt: order.returnPhotoAt,
     lineTicketMessage: lineMsg,
     lineTicketUrl: buildLineUrlFromMessage(settings.lineId, lineMsg),
     createdAtIso: tsToIso(order.createdAt),
     ...(createdSlot ? { createdSlot } : {}),
   };
+}
+
+/**
+ * Normalize customer-entered Ticket ID (#BK_... or bk_...) to exact Firestore document ID.
+ */
+export function normalizePublicTicketId(rawBookingId: string): string {
+  return String(rawBookingId || '')
+    .trim()
+    .replace(/^#/, '')
+    .toLowerCase();
+}
+
+function normalizeBookingUnitPhotos(
+  raw: Partial<BookingUnitPhotos>,
+  docId: string,
+): BookingUnitPhotos | null {
+  const photoUrls = sanitizeRealCameraImages(raw.photoUrls);
+  return {
+    id: docId,
+    bookingId: raw.bookingId || docId,
+    cameraId: raw.cameraId || '',
+    cameraName: raw.cameraName || 'กล้องดิจิตอล',
+    photoUrls,
+    capturedAtIso: typeof raw.capturedAtIso === 'string' ? raw.capturedAtIso : '',
+    updatedAt: tsToIso(raw.updatedAt),
+  };
+}
+
+/**
+ * Fetch admin-attached real camera photos by exact Ticket ID (non-PII single-doc get).
+ */
+export async function fetchBookingUnitPhotosPublic(
+  rawBookingId: string,
+): Promise<BookingUnitPhotos | null> {
+  const cleanId = normalizePublicTicketId(rawBookingId);
+  if (!cleanId || !ID_PATTERN.test(cleanId)) {
+    throw new Error('กรุณากรอกรหัสตั๋วให้ถูกต้อง (เช่น BK_...)');
+  }
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, 'booking_unit_photos', cleanId));
+      if (!snap.exists()) return null;
+      return normalizeBookingUnitPhotos(snap.data() as Partial<BookingUnitPhotos>, snap.id);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `booking_unit_photos/${cleanId}`);
+    }
+  }
+  const map = readUnitPhotosDb();
+  return map[cleanId] || null;
+}
+
+/**
+ * Real-time single-doc listener for admin-attached real camera photos right after booking.
+ */
+export function subscribeBookingUnitPhotosPublic(
+  rawBookingId: string,
+  onData: (data: BookingUnitPhotos | null) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const cleanId = normalizePublicTicketId(rawBookingId);
+  if (!cleanId || !ID_PATTERN.test(cleanId)) {
+    onData(null);
+    return () => {};
+  }
+  if (db) {
+    return onSnapshot(
+      doc(db, 'booking_unit_photos', cleanId),
+      (snap) => {
+        if (!snap.exists()) {
+          onData(null);
+          return;
+        }
+        onData(normalizeBookingUnitPhotos(snap.data() as Partial<BookingUnitPhotos>, snap.id));
+      },
+      (err) => {
+        onError?.(err);
+      },
+    );
+  }
+  const map = readUnitPhotosDb();
+  onData(map[cleanId] || null);
+  return () => {};
 }
 
 // ============================================================================
@@ -1181,8 +1327,10 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     throw new Error('กรุณาอัปโหลดรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป');
   }
 
-  const durationCount = Math.max(1, Math.min(BLUEPRINT_LIMITS.durationMax, Math.round(input.durationCount)));
-  const extraBatteries = Math.max(0, Math.min(BLUEPRINT_LIMITS.extraBatteriesMax, Math.round(input.extraBatteries)));
+  const safeRawDuration = Number.isFinite(Number(input.durationCount)) ? Number(input.durationCount) : 1;
+  const safeRawBat = Number.isFinite(Number(input.extraBatteries)) ? Number(input.extraBatteries) : 0;
+  const durationCount = Math.max(1, Math.min(BLUEPRINT_LIMITS.durationMax, Math.round(safeRawDuration)));
+  const extraBatteries = Math.max(0, Math.min(BLUEPRINT_LIMITS.extraBatteriesMax, Math.round(safeRawBat)));
 
   const dt = computeReturnDateTime(
     input.dateKey,
@@ -1326,6 +1474,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
         : 0;
     const customerUid = `guest_${phoneHash.slice(0, 20)}`;
 
+    const safeCamName =
+      clampStr(cam.name || '', BLUEPRINT_LIMITS.nameMax) ||
+      clampStr(cam.id || '', BLUEPRINT_LIMITS.nameMax) ||
+      'Camera';
+
     const firestoreBookingDoc = stripUndefined({
       id: bookingId,
       customerUid,
@@ -1340,7 +1493,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       facebookHandle: clampStr(input.facebookHandle, BLUEPRINT_LIMITS.socialHandleMax),
       lineContacted: Boolean(input.lineContacted),
       cameraId: cam.id,
-      cameraName: clampStr(cam.name || cam.id, BLUEPRINT_LIMITS.nameMax),
+      cameraName: safeCamName,
       rentalType: input.rentalType,
       dateKey: input.dateKey,
       startIso: dt.startIso,
@@ -1348,22 +1501,22 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       durationCount,
       extraBatteries,
       rentReflex,
-      reflexFee,
+      reflexFee: Number.isFinite(reflexFee) ? reflexFee : 0,
       freeKeychainGift,
-      pointsRedeemed: maxUsablePts,
+      pointsRedeemed: Number.isFinite(maxUsablePts) ? maxUsablePts : 0,
       promoCode: appliedPromoCode || undefined,
-      usedFreeSixth: canUseFreeSixth,
+      usedFreeSixth: Boolean(canUseFreeSixth),
       handoffMethod: input.handoffMethod,
-      shippingFee,
+      shippingFee: Number.isFinite(shippingFee) ? shippingFee : 0,
       deliveryStatus: 'preparing' as const,
       rulesAccepted: true,
       damageLiabilityAccepted: true,
       socialVerifiedAccepted: true,
       pdpaConsentAccepted: true,
-      subtotal: rentalSubtotal,
-      discountAmount: totalDiscount,
-      totalPrice,
-      depositAmount,
+      subtotal: Number.isFinite(rentalSubtotal) ? rentalSubtotal : 0,
+      discountAmount: Number.isFinite(totalDiscount) ? totalDiscount : 0,
+      totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
+      depositAmount: Number.isFinite(depositAmount) ? depositAmount : 0,
       depositIncludedInTotal: true,
       depositPaid: false,
       depositStatus: 'pending_verify' as const,
@@ -1372,7 +1525,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       paymentSlipImage: cleanSlip,
       receiptToken,
       status: 'pending' as const,
-      pointsEarned,
+      pointsEarned: Number.isFinite(pointsEarned) ? pointsEarned : 0,
       pointsAwarded: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1381,7 +1534,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const firestoreSlotDoc = {
       id: slotId,
       cameraId: cam.id,
-      cameraName: clampStr(cam.name || cam.id, BLUEPRINT_LIMITS.nameMax),
+      cameraName: safeCamName,
       bookingId,
       rentalType: input.rentalType,
       dateKey: input.dateKey,
@@ -1398,6 +1551,30 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       batch.set(doc(db, 'availability', slotId), firestoreSlotDoc);
       await batch.commit();
     } catch (err) {
+      const rawMsg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+      if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
+        try {
+          const freshCam = await getDoc(doc(db, 'cameras', cam.id));
+          if (!freshCam.exists()) {
+            throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
+          }
+          const freshCamData = freshCam.data() as Partial<CameraItem>;
+          if (freshCamData.isActive !== true) {
+            throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ`);
+          }
+          if (maxUsablePts > 0 || canUseFreeSixth) {
+            const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
+            const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
+            if (!lpData || (lpData.points ?? 0) < maxUsablePts || (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired)) {
+              throw new Error('แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ');
+            }
+          }
+        } catch (diagErr) {
+          if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
+            throw diagErr;
+          }
+        }
+      }
       handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
     }
 
@@ -1710,6 +1887,8 @@ export async function uploadReceiptConditionPhotoCustomer(
     throw new Error('ไฟล์รูปภาพไม่ถูกต้อง');
   }
 
+  const nowIso = new Date().toISOString();
+
   if (db) {
     const phoneHash = activeReceiptPhoneHashes.get(bookingId);
     if (!phoneHash) {
@@ -1733,7 +1912,9 @@ export async function uploadReceiptConditionPhotoCustomer(
       const updated = {
         ...currentTicket,
         pickupPhotoUrl: kind === 'pickup' ? dataUrl : currentTicket.pickupPhotoUrl,
+        pickupPhotoAt: kind === 'pickup' ? nowIso : currentTicket.pickupPhotoAt,
         returnPhotoUrl: kind === 'return' ? dataUrl : currentTicket.returnPhotoUrl,
+        returnPhotoAt: kind === 'return' ? nowIso : currentTicket.returnPhotoAt,
       };
       return {
         ...updated,
@@ -1751,7 +1932,6 @@ export async function uploadReceiptConditionPhotoCustomer(
   const idx = orders.findIndex((o) => o.id === bookingId);
   if (idx < 0) throw new Error('ไม่พบคำสั่งจองนี้ในระบบ');
 
-  const nowIso = new Date().toISOString();
   const next = { ...orders[idx], updatedAt: nowIso };
   if (kind === 'pickup') {
     next.pickupPhotoUrl = dataUrl;
@@ -1779,6 +1959,7 @@ export async function submitConditionPhotoByTicketAndPhone(
   kind: 'pickup' | 'return';
   hasPickupPhoto: boolean;
   hasReturnPhoto: boolean;
+  submittedAtIso: string;
 }> {
   const cleanTicket = rawTicketId.trim().replace(/^#/, '').toLowerCase();
   const cleanPhone = normalizeThaiPhone(rawPhone);
@@ -1788,6 +1969,7 @@ export async function submitConditionPhotoByTicketAndPhone(
   if (!isValidImageSource(dataUrl)) {
     throw new Error('ไฟล์รูปภาพไม่ถูกต้อง');
   }
+  const nowIso = new Date().toISOString();
 
   if (db) {
     if (!ID_PATTERN.test(cleanTicket)) {
@@ -1816,6 +1998,7 @@ export async function submitConditionPhotoByTicketAndPhone(
       kind,
       hasPickupPhoto: kind === 'pickup',
       hasReturnPhoto: kind === 'return',
+      submittedAtIso: nowIso,
     };
   }
 
@@ -1829,7 +2012,6 @@ export async function submitConditionPhotoByTicketAndPhone(
     throw new Error('ไม่พบตั๋วที่ตรงกับรหัสและเบอร์โทรนี้ กรุณาตรวจสอบอีกครั้ง');
   }
 
-  const nowIso = new Date().toISOString();
   const next = { ...orders[idx], updatedAt: nowIso };
   if (kind === 'pickup') {
     next.pickupPhotoUrl = dataUrl;
@@ -1846,6 +2028,7 @@ export async function submitConditionPhotoByTicketAndPhone(
     kind,
     hasPickupPhoto: Boolean(next.pickupPhotoUrl),
     hasReturnPhoto: Boolean(next.returnPhotoUrl),
+    submittedAtIso: nowIso,
   };
 }
 
@@ -2099,9 +2282,10 @@ export async function fetchBookingsPageAdmin(): Promise<{
   assertAdminUnlocked();
   if (db) {
     try {
-      const [bookSnap, condSnap] = await Promise.all([
+      const [bookSnap, condSnap, unitPhotoSnap] = await Promise.all([
         getDocs(query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(120))),
         getDocs(query(collection(db, 'condition_submissions'), limit(200))),
+        getDocs(query(collection(db, 'booking_unit_photos'), limit(120))),
       ]);
 
       interface CondItem {
@@ -2119,12 +2303,23 @@ export async function fetchBookingsPageAdmin(): Promise<{
         subsByBooking.set(s.bookingId, arr);
       }
 
+      const unitPhotosByBooking = new Map<string, BookingUnitPhotos>();
+      for (const d of unitPhotoSnap.docs) {
+        const item = normalizeBookingUnitPhotos(d.data() as Partial<BookingUnitPhotos>, d.id);
+        if (item) {
+          unitPhotosByBooking.set(d.id, item);
+        }
+      }
+
       const orders: BookingOrder[] = [];
       for (const d of bookSnap.docs) {
         const raw = d.data() as BookingOrder;
+        const unitInfo = unitPhotosByBooking.get(d.id);
         const order: BookingOrder = {
           ...raw,
           id: d.id,
+          unitPhotoUrls: unitInfo?.photoUrls || [],
+          unitPhotoCapturedAt: unitInfo?.capturedAtIso || '',
           createdAt: tsToIso(raw.createdAt),
           updatedAt: tsToIso(raw.updatedAt),
         };
@@ -2153,11 +2348,19 @@ export async function fetchBookingsPageAdmin(): Promise<{
     }
   }
 
-  const orders = readOrdersDb().sort((a, b) => {
-    const tA = String(a.createdAt || '');
-    const tB = String(b.createdAt || '');
-    return tB.localeCompare(tA);
-  });
+  const unitMap = readUnitPhotosDb();
+  const orders = readOrdersDb()
+    .map((o) => {
+      const unitInfo = unitMap[o.id];
+      return unitInfo
+        ? { ...o, unitPhotoUrls: unitInfo.photoUrls, unitPhotoCapturedAt: unitInfo.capturedAtIso }
+        : o;
+    })
+    .sort((a, b) => {
+      const tA = String(a.createdAt || '');
+      const tB = String(b.createdAt || '');
+      return tB.localeCompare(tA);
+    });
   return { orders, lastDoc: null, hasMore: false };
 }
 
@@ -2255,6 +2458,97 @@ export async function uploadBookingConditionPhotoAdmin(
   }
   orders[idx] = next;
   writeOrdersDb(orders);
+}
+
+/**
+ * Admin snaps and attaches up to 3 real physical camera unit photos for a customer's order
+ * AFTER the customer finishes booking. Stored in non-PII `booking_unit_photos/{orderId}`
+ * so customers see the photos immediately on their ticket or when looking up their Ticket ID.
+ */
+export async function saveBookingUnitPhotosAdmin(
+  orderId: string,
+  photoUrls: string[],
+  capturedAtIso?: string,
+): Promise<BookingUnitPhotos> {
+  assertAdminUnlocked();
+  const cleanId = String(orderId || '').trim().replace(/^#/, '');
+  if (!ID_PATTERN.test(cleanId)) {
+    throw new Error('รหัสออเดอร์ไม่ถูกต้อง');
+  }
+  const cleanPhotos = photoUrls
+    .filter((u) => typeof u === 'string' && isValidImageSource(u) && u.trim().length >= 20)
+    .map((u) => clampStr(u, BLUEPRINT_LIMITS.realCameraImageMax))
+    .slice(0, BLUEPRINT_LIMITS.realCameraImagesMaxCount);
+
+  const nowIso = clampStr(capturedAtIso || new Date().toISOString(), 40);
+
+  if (db) {
+    try {
+      const orderSnap = await getDoc(doc(db, 'bookings', cleanId));
+      if (!orderSnap.exists()) {
+        throw new Error('ไม่พบออเดอร์ที่ต้องการแนบรูปกล้องจริง');
+      }
+      const orderData = orderSnap.data() as BookingOrder;
+      const payload = {
+        id: cleanId,
+        bookingId: cleanId,
+        cameraId: sanitizeId(orderData.cameraId),
+        cameraName: clampStr(orderData.cameraName || 'กล้องดิจิตอล', BLUEPRINT_LIMITS.nameMax) || 'กล้องดิจิตอล',
+        photoUrls: cleanPhotos,
+        capturedAtIso: cleanPhotos.length > 0 ? nowIso : '',
+        updatedAt: serverTimestamp(),
+      };
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'booking_unit_photos', cleanId), payload);
+      if (cleanPhotos.length > 0 && !orderData.pickupPhotoUrl) {
+        batch.update(doc(db, 'bookings', cleanId), {
+          pickupPhotoUrl: clampStr(cleanPhotos[0], BLUEPRINT_LIMITS.imageDataMax),
+          pickupPhotoAt: nowIso,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      return {
+        id: cleanId,
+        bookingId: cleanId,
+        cameraId: payload.cameraId,
+        cameraName: payload.cameraName,
+        photoUrls: cleanPhotos,
+        capturedAtIso: payload.capturedAtIso,
+        updatedAt: nowIso,
+      };
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('ไม่พบออเดอร์')) throw err;
+      handleFirestoreError(err, OperationType.WRITE, `booking_unit_photos/${cleanId}`);
+    }
+  }
+
+  const orders = readOrdersDb();
+  const idx = orders.findIndex((o) => o.id === cleanId);
+  if (idx < 0) throw new Error('ไม่พบออเดอร์ที่ต้องการแนบรูปกล้องจริง');
+  const order = orders[idx];
+  const saved: BookingUnitPhotos = {
+    id: cleanId,
+    bookingId: cleanId,
+    cameraId: order.cameraId,
+    cameraName: order.cameraName,
+    photoUrls: cleanPhotos,
+    capturedAtIso: cleanPhotos.length > 0 ? nowIso : '',
+    updatedAt: nowIso,
+  };
+  const unitMap = readUnitPhotosDb();
+  unitMap[cleanId] = saved;
+  writeUnitPhotosDb(unitMap);
+  if (cleanPhotos.length > 0 && !order.pickupPhotoUrl) {
+    orders[idx] = {
+      ...order,
+      pickupPhotoUrl: cleanPhotos[0],
+      pickupPhotoAt: nowIso,
+      updatedAt: nowIso,
+    };
+    writeOrdersDb(orders);
+  }
+  return saved;
 }
 
 export async function saveCameraAdmin(cam: CameraItem): Promise<void> {
@@ -2900,6 +3194,7 @@ export async function completeInspectionRefundAndDeleteAdmin(orderId: string): P
       ]);
       const batch = writeBatch(db);
       batch.delete(doc(db, 'bookings', orderId));
+      batch.delete(doc(db, 'booking_unit_photos', orderId));
       slotsSnap.docs.forEach((d) => batch.delete(d.ref));
       condSnap.docs.forEach((d) => batch.delete(d.ref));
       await batch.commit();
@@ -2922,10 +3217,13 @@ export async function completeInspectionRefundAndDeleteAdmin(orderId: string): P
 
   const refreshedOrders = readOrdersDb().filter((o) => o.id !== orderId);
   const refreshedSlots = readSlotsDb().filter((s) => s.bookingId !== orderId);
+  const unitMap = readUnitPhotosDb();
+  delete unitMap[orderId];
   activeReceiptTokens.delete(orderId);
   activeReceiptPhoneHashes.delete(orderId);
   writeOrdersDb(refreshedOrders);
   writeSlotsDb(refreshedSlots);
+  writeUnitPhotosDb(unitMap);
 }
 
 export async function updateBookingTrackingAdmin(

@@ -1,21 +1,25 @@
 import {
+  compressConditionPhotoWithTimestamp,
   compressImageToDataUrl,
   createBookingOrder,
   DEFAULT_REFLEX_IMAGE_URL,
   DEFAULT_RULES_LIST,
   DEFAULT_STORE_GROUP_CAMERA_IMAGE,
   DEFAULT_STORE_SETTINGS,
+  fetchBookingUnitPhotosPublic,
   lookupLoyaltyPublicByPhone,
   normalizeThaiPhone,
   PICKUP_MAP_IMAGE_PATH,
   POSTER_IMAGE_PATH,
   STORE_MAP_URL,
   submitConditionPhotoByTicketAndPhone,
+  subscribeBookingUnitPhotosPublic,
   updateReceiptHandoffCustomer,
   uploadReceiptConditionPhotoCustomer,
   validatePromoCodePublic,
 } from '../services/posService';
 import type {
+  BookingUnitPhotos,
   CameraCategory,
   CameraItem,
   CustomerReceiptTicket,
@@ -41,6 +45,7 @@ import {
   formatFriendlyError,
   formatPromoBadge,
   formatThaiBookingDate,
+  formatThaiTimestamp,
   formatTHB,
   getCameraDailyPackages,
   getCameraDailyScheduleSummary,
@@ -83,6 +88,13 @@ export class CustomerController {
   private loyaltySummary: PublicLoyaltySummary | null = null;
   private isCheckingLoyalty = false;
   private currentReceiptTicket: CustomerReceiptTicket | null = null;
+  private unitPhotosUnsub: (() => void) | null = null;
+
+  // Ticket ID lookup for admin-attached post-booking real camera photos
+  private unitLookupTicketId = '';
+  private unitLookupResult: BookingUnitPhotos | null = null;
+  private unitLookupCheckedId = '';
+  private isCheckingUnitPhotos = false;
 
   // Write-only condition photo portal (requires BOTH Ticket ID + Phone)
   private condTicketId = '';
@@ -123,6 +135,7 @@ export class CustomerController {
   private selfieWithIdImage = '';
   private paymentSlipImage = '';
   private isSubmitting = false;
+  private step2SubmitError = '';
 
   // Hidden 5-click staff gate trigger
   private logoClicks = 0;
@@ -138,6 +151,53 @@ export class CustomerController {
     private onRefreshAvailability?: () => Promise<void>,
     private onOptimisticSlotAdded?: (slot: PublicAvailabilitySlot) => void,
   ) {}
+
+  dispose(): void {
+    this.stopReceiptUnitPhotosSubscription();
+  }
+
+  private stopReceiptUnitPhotosSubscription(): void {
+    if (this.unitPhotosUnsub) {
+      try {
+        this.unitPhotosUnsub();
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.unitPhotosUnsub = null;
+    }
+  }
+
+  private subscribeToReceiptUnitPhotos(bookingId: string): void {
+    this.stopReceiptUnitPhotosSubscription();
+    if (!bookingId) return;
+    this.unitPhotosUnsub = subscribeBookingUnitPhotosPublic(
+      bookingId,
+      (data) => {
+        const ticket = this.currentReceiptTicket;
+        if (!ticket || ticket.id !== bookingId) return;
+        const nextUrls = data?.photoUrls || [];
+        const nextCapturedAt = data?.capturedAtIso || '';
+        const prevUrls = ticket.adminUnitPhotoUrls || [];
+        const changed =
+          prevUrls.length !== nextUrls.length ||
+          prevUrls.some((u, idx) => u !== nextUrls[idx]) ||
+          (ticket.adminUnitPhotoCapturedAt || '') !== nextCapturedAt;
+        if (!changed) return;
+        this.currentReceiptTicket = {
+          ...ticket,
+          adminUnitPhotoUrls: nextUrls,
+          adminUnitPhotoCapturedAt: nextCapturedAt,
+        };
+        if (nextUrls.length > 0 && prevUrls.length === 0) {
+          showToast('แอดมินแนบรูปตัวกล้องจริงให้ตั๋วของคุณแล้ว! สามารถกดดูได้เลยค่ะ', 'success');
+        }
+        this.onStateChange();
+      },
+      () => {
+        // Ignore transient offline listener hiccups; manual lookup remains available
+      },
+    );
+  }
 
   private getSelectedCamera(): CameraItem {
     const cams = this.getCameras();
@@ -246,6 +306,10 @@ export class CustomerController {
       this.durationCount = 1;
     }
     if (!cam || cam.isActive === false) return;
+    const maxExtraBat = Math.max(0, Math.min(4, cam.batteriesAvailable - 1));
+    if (this.extraBatteries > maxExtraBat) {
+      this.extraBatteries = maxExtraBat;
+    }
     const slots = this.getSlots();
     if (isCameraLockedUntilReturned(cam, slots)) return;
     const targetHour = preferredHour ?? this.startHour;
@@ -540,17 +604,42 @@ export class CustomerController {
   private getCombinedRealPhotosForTicket(
     ticket: CustomerReceiptTicket,
     cameras: CameraItem[],
-  ): string[] {
+  ): Array<{ src: string; badge: string; timestamp?: string; fromAdminOrder?: boolean }> {
     const cam = cameras.find((c) => c.id === ticket.cameraId);
-    const list: string[] = [];
-    for (const src of [
-      ...(ticket.realCameraImages || []),
-      ...(cam?.realCameraImages || []),
-      ...(ticket.pickupPhotoUrl ? [ticket.pickupPhotoUrl] : []),
-    ]) {
+    const seen = new Set<string>();
+    const list: Array<{ src: string; badge: string; timestamp?: string; fromAdminOrder?: boolean }> = [];
+
+    const adminUrls = ticket.adminUnitPhotoUrls || [];
+    const adminCapturedLabel = formatThaiTimestamp(ticket.adminUnitPhotoCapturedAt);
+    for (const src of adminUrls) {
       const clean = (src || '').trim();
-      if (clean && !list.includes(clean)) {
-        list.push(clean);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push({
+          src: clean,
+          badge: `รูปจริงจากแอดมิน (ออเดอร์นี้) #${list.length + 1}`,
+          timestamp: adminCapturedLabel,
+          fromAdminOrder: true,
+        });
+      }
+    }
+
+    const pickupClean = (ticket.pickupPhotoUrl || '').trim();
+    if (pickupClean && !seen.has(pickupClean)) {
+      seen.add(pickupClean);
+      list.push({
+        src: pickupClean,
+        badge: 'รูปก่อนใช้ / ก่อนส่ง',
+        timestamp: formatThaiTimestamp(ticket.pickupPhotoAt),
+        fromAdminOrder: true,
+      });
+    }
+
+    for (const src of [...(ticket.realCameraImages || []), ...(cam?.realCameraImages || [])]) {
+      const clean = (src || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push({ src: clean, badge: `รูปตัวอย่างจริงของรุ่น #${list.length + 1}` });
       }
     }
     return list;
@@ -562,15 +651,30 @@ export class CustomerController {
     settings: StorePublicSettings,
   ): string {
     const photos = this.getCombinedRealPhotosForTicket(ticket, cameras);
+    const adminUnitCount = (ticket.adminUnitPhotoUrls || []).length;
+    const hasAdminUnitPhotos = adminUnitCount > 0;
+    const adminAtLabel = formatThaiTimestamp(ticket.adminUnitPhotoCapturedAt);
     return `
-      <div class="rounded-2xl border-2 border-[#DFB9C7] bg-white p-4 space-y-3 text-xs">
+      <div class="rounded-2xl border-2 ${hasAdminUnitPhotos ? 'border-emerald-300 bg-emerald-50/40' : 'border-[#DFB9C7] bg-white'} p-4 space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p class="font-display text-sm sm:text-base font-bold text-[#9E2B4D]">📸 รูปจริงตัวกล้องที่ทางร้านถ่ายเตรียมไว้ให้คุณ</p>
-            <p class="text-[11px] text-[#6E5660] mt-0.5">รุ่น ${escapeHtml(ticket.cameraName)} · ${photos.length > 0 ? 'แตะที่รูปเพื่อขยายดูสภาพเครื่องจริง' : 'สอบถามดูรูปตัวจริงทาง LINE ร้านได้ทันที'}</p>
+            <p class="font-display text-sm sm:text-base font-bold ${hasAdminUnitPhotos ? 'text-emerald-900' : 'text-[#9E2B4D]'}">
+              ${hasAdminUnitPhotos ? '📸 รูปตัวกล้องจริงที่แอดมินถ่ายส่งให้ออเดอร์ของคุณแล้ว' : '📸 รูปตัวกล้องจริง (แอดมินจะถ่ายแนบให้หลังคุณจองเสร็จ)'}
+            </p>
+            <p class="text-[11px] ${hasAdminUnitPhotos ? 'text-emerald-800' : 'text-[#6E5660]'} mt-0.5">
+              รุ่น ${escapeHtml(ticket.cameraName)} · ${
+                hasAdminUnitPhotos
+                  ? `แอดมินถ่ายและแนบเข้าตั๋ว #${escapeHtml(ticket.id.toUpperCase())} แล้ว${adminAtLabel ? ` (${adminAtLabel})` : ''} · แตะเพื่อขยายดู`
+                  : 'หลังลูกค้าจองเสร็จ แอดมินจะเป็นคนถ่ายรูปตัวกล้องจริงพร้อมอุปกรณ์แนบไว้ให้ (หน้าตั๋วนี้จะอัปเดตอัตโนมัติทันที)'
+              }
+            </p>
           </div>
-          <span class="rounded-full bg-[#FFF5F8] border border-[#EBCBD6] px-3 py-1 text-[11px] font-semibold text-[#9E2B4D] tabular-nums">
-            ${photos.length > 0 ? `${photos.length} รูปจริง` : 'รอร้านอัปโหลด'}
+          <span class="rounded-full border px-3 py-1 text-[11px] font-semibold tabular-nums ${
+            hasAdminUnitPhotos
+              ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+              : 'border-[#EBCBD6] bg-[#FFF5F8] text-[#9E2B4D]'
+          }">
+            ${hasAdminUnitPhotos ? `แอดมินแนบรูปจริงแล้ว ${adminUnitCount} รูป ✓` : photos.length > 0 ? `รูปตัวอย่าง ${photos.length} รูป · รอรูปจากแอดมิน` : 'รอแอดมินถ่ายรูปจริงแนบให้'}
           </span>
         </div>
         ${
@@ -578,22 +682,30 @@ export class CustomerController {
             ? `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 ${photos
                   .map(
-                    (src, idx) => `
+                    (item, idx) => `
                   <button
                     type="button"
-                    data-preview-real-img="${escapeHtml(src)}"
-                    data-preview-real-title="รูปจริงตัวกล้อง ${escapeHtml(ticket.cameraName)} #${idx + 1}"
-                    class="group relative overflow-hidden rounded-xl border border-[#EBCBD6] bg-[#FAF2F5] hover:border-[#B9375E] transition-colors text-left"
+                    data-preview-real-img="${escapeHtml(item.src)}"
+                    data-preview-real-title="${escapeHtml(item.badge)} · ${escapeHtml(ticket.cameraName)}${item.timestamp ? ` (${item.timestamp})` : ''}"
+                    class="group relative overflow-hidden rounded-xl border ${item.fromAdminOrder ? 'border-emerald-300 ring-1 ring-emerald-200' : 'border-[#EBCBD6]'} bg-[#FAF2F5] hover:border-[#B9375E] transition-colors text-left"
                   >
-                    <img src="${escapeHtml(src)}" alt="รูปจริง ${escapeHtml(ticket.cameraName)} ${idx + 1}" referrerPolicy="no-referrer" class="aspect-[16/10] w-full object-cover group-hover:scale-[1.02] transition-transform" />
-                    <span class="block px-2 py-1 text-[10px] font-medium text-[#5A444E] bg-white/90 text-center">รูปจริง #${idx + 1} · แตะขยาย</span>
+                    <img src="${escapeHtml(item.src)}" alt="รูปจริง ${escapeHtml(ticket.cameraName)} ${idx + 1}" referrerPolicy="no-referrer" class="aspect-[16/10] w-full object-cover group-hover:scale-[1.02] transition-transform" />
+                    <span class="block px-2 py-1 text-[10px] font-medium ${item.fromAdminOrder ? 'text-emerald-900 bg-emerald-50/95' : 'text-[#5A444E] bg-white/95'} text-center truncate">
+                      ${escapeHtml(item.badge)} · แตะขยาย
+                    </span>
+                    ${
+                      item.timestamp
+                        ? `<span class="block px-2 pb-1 text-[9px] font-semibold text-emerald-700 bg-white/95 text-center tabular-nums truncate">แนบเมื่อ: ${escapeHtml(item.timestamp)}</span>`
+                        : ''
+                    }
                   </button>
                 `,
                   )
                   .join('')}
               </div>`
-            : `<div class="rounded-xl border border-dashed border-[#DFB9C7] bg-[#FFF8FA] px-4 py-3 text-[11px] text-[#6E5660]">
-                ทางร้านจะอัปโหลดรูปจริงตัวกล้องให้เมื่อเตรียมเครื่อง · หรือทักขอดูรูปตัวจริงทาง LINE <strong class="text-[#9E2B4D]">${escapeHtml(settings.lineId)}</strong> ได้เลยค่ะ
+            : `<div class="rounded-xl border border-dashed border-[#DFB9C7] bg-[#FFF8FA] px-4 py-3 text-[11px] text-[#6E5660] space-y-1">
+                <p>✓ จองคิวสำเร็จแล้ว! ขณะนี้กำลังรอแอดมินถ่ายรูปตัวกล้องจริงของออเดอร์ <strong class="font-mono text-[#9E2B4D]">#${escapeHtml(ticket.id.toUpperCase())}</strong> แนบเข้าในระบบให้</p>
+                <p>เมื่อแอดมินกดแนบรูป รูปจริงจะแสดงในช่องนี้โดยอัตโนมัติ หรือนำรหัสตั๋วไปเปิดดูซ้ำได้ในส่วน "ดูรูปกล้องจริงจากแอดมิน" หรือทัก LINE <strong class="text-[#9E2B4D]">${escapeHtml(settings.lineId)}</strong> ได้เลยค่ะ</p>
               </div>`
         }
       </div>
@@ -1034,15 +1146,27 @@ export class CustomerController {
             <div class="lg:col-span-5 rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA] p-5 space-y-4 text-xs">
               <div class="space-y-3">
                 <div>
-                  <label class="block text-[#6E5660] mb-1.5">แบตเตอรี่เสริม (+฿50/ก้อน · คลังเหลือ ${selectedCam.batteriesAvailable})</label>
-                  <select id="booking-extra-bat" class="w-full rounded-xl border border-[#DFB9C7] bg-white px-3.5 py-2.5 text-sm text-[#23191E] tabular-nums">
-                    ${[0, 1, 2, 3, 4]
-                      .map(
-                        (b) =>
-                          `<option value="${b}" ${this.extraBatteries === b ? 'selected' : ''}>${b === 0 ? 'ไม่รับเพิ่ม (มีแบตมาตรฐานให้ 1 ก้อน)' : `+${b} ก้อน (+${formatTHB(b * 50)})`}</option>`,
-                      )
-                      .join('')}
-                  </select>
+                  ${(() => {
+                    const maxExtraBat = Math.max(0, Math.min(4, selectedCam.batteriesAvailable - 1));
+                    const safeBat = Math.min(this.extraBatteries, maxExtraBat);
+                    return `
+                      <label class="block text-[#6E5660] mb-1.5">แบตเตอรี่เสริม (+฿50/ก้อน · เสริมได้สูงสุด ${maxExtraBat} ก้อน)</label>
+                      <select id="booking-extra-bat" class="w-full rounded-xl border border-[#DFB9C7] bg-white px-3.5 py-2.5 text-sm text-[#23191E] tabular-nums">
+                        ${[0, 1, 2, 3, 4]
+                          .map((b) => {
+                            const disabledOpt = b > maxExtraBat;
+                            return `<option value="${b}" ${safeBat === b ? 'selected' : ''} ${disabledOpt ? 'disabled' : ''}>${
+                              b === 0
+                                ? 'ไม่รับเพิ่ม (มีแบตมาตรฐานให้ 1 ก้อน)'
+                                : disabledOpt
+                                  ? `+${b} ก้อน (แบตสำรองไม่พอ)`
+                                  : `+${b} ก้อน (+${formatTHB(b * 50)})`
+                            }</option>`;
+                          })
+                          .join('')}
+                      </select>
+                    `;
+                  })()}
                 </div>
 
                 <!-- Reflex Add-on & Over-2-Days Bonus Gift -->
@@ -1383,8 +1507,20 @@ export class CustomerController {
             </div>
 
             <div>
-              <label class="block text-xs text-[#6E5660] mb-1">${this.handoffMethod === 'shipping' ? 'ที่อยู่จัดส่งพัสดุต่างจังหวัด (บ้านเลขที่ / ซอย / ถนน / ตำบล / อำเภอ / จังหวัด / รหัสไปรษณีย์) *' : 'ที่อยู่ปัจจุบัน / จุดรับ-ส่ง Grab (โคราช) *'}</label>
-              <textarea name="customerAddress" required minlength="${this.handoffMethod === 'shipping' ? '10' : '5'}" maxlength="300" rows="${this.handoffMethod === 'shipping' ? '3' : '2'}" placeholder="${this.handoffMethod === 'shipping' ? 'เช่น 99/12 ถ.นิมมานเหมินท์ ต.สุเทพ อ.เมือง จ.เชียงใหม่ 50200 (ระบุจังหวัดและรหัสไปรษณีย์ให้ครบถ้วน)' : 'บ้านเลขที่ / หอพัก / คอนโด / จุดปักหมุด Grab ในตัวเมืองโคราช...'}" class="w-full rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]">${escapeHtml(this.customerAddress)}</textarea>
+              <label class="block text-xs text-[#6E5660] mb-1">${
+                this.handoffMethod === 'shipping'
+                  ? 'ที่อยู่จัดส่งพัสดุต่างจังหวัด (บ้านเลขที่ / ซอย / ถนน / ตำบล / อำเภอ / จังหวัด / รหัสไปรษณีย์) *'
+                  : this.handoffMethod === 'pickup'
+                    ? 'หมายเหตุ / จุดนัดรับกล้องเอง (โคราช — เว้นว่างได้)'
+                    : 'จุดรับ-ส่ง Grab / ที่อยู่ปัจจุบัน (โคราช) *'
+              }</label>
+              <textarea name="customerAddress" ${this.handoffMethod === 'pickup' ? '' : 'required'} minlength="${this.handoffMethod === 'shipping' ? '10' : this.handoffMethod === 'pickup' ? '0' : '2'}" maxlength="300" rows="${this.handoffMethod === 'shipping' ? '3' : '2'}" placeholder="${
+                this.handoffMethod === 'shipping'
+                  ? 'เช่น 99/12 ถ.นิมมานเหมินท์ ต.สุเทพ อ.เมือง จ.เชียงใหม่ 50200 (ระบุจังหวัดและรหัสไปรษณีย์ให้ครบถ้วน)'
+                  : this.handoffMethod === 'pickup'
+                    ? 'มารับเองที่บ้านเลขที่ 90/1 ตรงข้ามร้านเคบับ (กรอกเวลาหรือหมายเหตุเพิ่มเติมได้ หรือเว้นว่างไว้เลย)'
+                    : 'บ้านเลขที่ / หอพัก / คอนโด / จุดปักหมุด Grab ในตัวเมืองโคราช...'
+              }" class="w-full rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]">${escapeHtml(this.customerAddress)}</textarea>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1509,6 +1645,10 @@ export class CustomerController {
               <p class="text-[11px] text-[#6E5660]">
                 * เมื่อกดยืนยัน ระบบจะออกตั๋วคิวและแสดง <strong>รูปจริงตัวกล้องของทางร้าน</strong> ให้ดูทันทีค่ะ
               </p>
+            </div>
+
+            <div id="step2-checklist-container" class="space-y-3">
+              ${this.renderStep2ChecklistBoxHtml()}
             </div>
 
             <button
@@ -2458,9 +2598,9 @@ export class CustomerController {
                 <label class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DFB9C7] bg-[#FFFDFD] p-5 text-center cursor-pointer hover:border-[#B9375E] transition-colors ${this.isUploadingCondPhoto ? 'opacity-60 pointer-events-none' : ''}">
                   <input id="cond-portal-file-input" type="file" accept="image/*" ${this.isUploadingCondPhoto ? 'disabled' : ''} class="hidden" />
                   <span class="text-sm font-semibold text-[#B9375E]">
-                    ${this.isUploadingCondPhoto ? 'กำลังอัปโหลดรูป...' : `+ แตะเพื่อถ่ายหรือเลือกรูป (${this.condKind === 'pickup' ? 'ก่อนใช้ / ก่อนส่ง' : 'หลังใช้ / หลังส่ง'})`}
+                    ${this.isUploadingCondPhoto ? 'กำลังประทับเวลา & อัปโหลดรูป...' : `+ แตะเพื่อถ่ายหรือเลือกรูป (${this.condKind === 'pickup' ? 'ก่อนใช้ / ก่อนส่ง' : 'หลังใช้ / หลังส่ง'})`}
                   </span>
-                  <span class="mt-1 text-[11px] text-[#6E5660]">ระบบจะตรวจสอบรหัสตั๋วและเบอร์โทรก่อนบันทึกให้แอดมินโดยตรง</span>
+                  <span class="mt-1 text-[11px] text-[#6E5660]">ระบบจะประทับวัน–เวลาที่แนบลงในภาพและบันทึกเวลาให้แอดมินอัตโนมัติ</span>
                 </label>
 
                 ${
@@ -2471,6 +2611,68 @@ export class CustomerController {
                     : ''
                 }
               </form>
+
+              <!-- Admin Post-Booking Real Camera Unit Photo Lookup by Ticket ID -->
+              <div class="pt-4 border-t border-[#F2DCE4] space-y-3 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 class="font-display text-sm sm:text-base font-bold text-[#9E2B4D]">📸 ดูรูปตัวกล้องจริงที่แอดมินถ่ายส่งให้ (กรอกรหัสตั๋ว)</h4>
+                    <p class="text-[11px] text-[#6E5660]">หลังคุณจองเสร็จ แอดมินจะถ่ายรูปกล้องจริงแนบให้ตามรหัสตั๋ว (เปิดดูได้ทุกเมื่อโดยไม่แสดงข้อมูลส่วนตัว)</p>
+                  </div>
+                </div>
+                <form id="unit-photo-lookup-form" class="flex flex-wrap gap-2">
+                  <input
+                    id="unit-photo-ticket-input"
+                    type="text"
+                    required
+                    value="${escapeHtml(this.unitLookupTicketId)}"
+                    placeholder="กรอกรหัสตั๋ว เช่น #BK_XXXX"
+                    class="flex-1 min-w-[180px] min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2 text-base sm:text-sm text-[#23191E] font-mono uppercase"
+                  />
+                  <button
+                    type="submit"
+                    ${this.isCheckingUnitPhotos ? 'disabled' : ''}
+                    class="min-h-[44px] rounded-xl bg-[#9E2B4D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B9375E] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    ${this.isCheckingUnitPhotos ? 'กำลังเปิดดู...' : 'ดูรูปกล้องจริง'}
+                  </button>
+                </form>
+                ${
+                  this.unitLookupCheckedId
+                    ? this.unitLookupResult && this.unitLookupResult.photoUrls.length > 0
+                      ? `<div class="rounded-2xl border border-emerald-300 bg-emerald-50/60 p-3.5 space-y-2.5">
+                          <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-semibold text-emerald-900">✓ รูปตัวกล้องจริงสำหรับตั๋ว #${escapeHtml(this.unitLookupCheckedId.toUpperCase())} (${escapeHtml(this.unitLookupResult.cameraName)})</span>
+                            ${
+                              this.unitLookupResult.capturedAtIso
+                                ? `<span class="text-[11px] text-emerald-800 tabular-nums">แนบเมื่อ: ${escapeHtml(formatThaiTimestamp(this.unitLookupResult.capturedAtIso))}</span>`
+                                : ''
+                            }
+                          </div>
+                          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                            ${this.unitLookupResult.photoUrls
+                              .map(
+                                (src, idx) => `
+                              <button
+                                type="button"
+                                data-preview-real-img="${escapeHtml(src)}"
+                                data-preview-real-title="รูปตัวกล้องจริงจากแอดมิน · #${escapeHtml(this.unitLookupCheckedId.toUpperCase())} (${idx + 1})"
+                                class="group overflow-hidden rounded-xl border border-emerald-300 bg-white hover:border-[#B9375E] text-left"
+                              >
+                                <img src="${escapeHtml(src)}" alt="Admin real photo ${idx + 1}" referrerPolicy="no-referrer" class="aspect-[16/10] w-full object-cover group-hover:scale-[1.02] transition-transform" />
+                                <span class="block px-2 py-1 text-[10px] font-medium text-emerald-900 text-center">รูปจริง #${idx + 1} · แตะขยาย</span>
+                              </button>
+                            `,
+                              )
+                              .join('')}
+                          </div>
+                        </div>`
+                      : `<div class="rounded-xl border border-dashed border-[#DFB9C7] bg-[#FFF8FA] px-4 py-3 text-[11px] text-[#6E5660]">
+                          ยังไม่พบรูปตัวกล้องจริงที่แอดมินแนบสำหรับตั๋ว <strong class="font-mono text-[#9E2B4D]">#${escapeHtml(this.unitLookupCheckedId.toUpperCase())}</strong> (แอดมินอาจกำลังเตรียมกล้องถ่ายรูปให้ หรือตรวจสอบรหัสตั๋วอีกครั้งค่ะ)
+                        </div>`
+                    : ''
+                }
+              </div>
             </div>
           </div>
         </section>
@@ -2874,10 +3076,15 @@ export class CustomerController {
   private renderReceiptConditionUploadBlock(ticket: CustomerReceiptTicket): string {
     const hasPickup = Boolean(ticket.pickupPhotoUrl);
     const hasReturn = Boolean(ticket.returnPhotoUrl);
+    const pickupAtText = formatThaiTimestamp(ticket.pickupPhotoAt);
+    const returnAtText = formatThaiTimestamp(ticket.returnPhotoAt);
     return `
       <div class="rounded-xl border border-[#EBCBD6] bg-white p-3.5 space-y-2.5 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="font-semibold text-[#23191E]">เช็กสภาพกล้องก่อนใช้–หลังใช้ &amp; มัดจำ ${formatTHB(ticket.depositAmount)}</span>
+          <div>
+            <span class="font-semibold text-[#23191E]">เช็กสภาพกล้องก่อนใช้–หลังใช้ &amp; มัดจำ ${formatTHB(ticket.depositAmount)}</span>
+            <p class="text-[10px] text-[#6E5660]">ระบุวัน–เวลาแนบอัตโนมัติทั้งในรูปและในระบบ</p>
+          </div>
           <span class="inline-block rounded-full border border-[#B9375E]/30 bg-[#FFF5F8] px-2.5 py-0.5 text-[11px] font-semibold text-[#9E2B4D]">
             ${hasPickup && hasReturn ? 'แนบครบ 2 รูปแล้ว ✓' : 'แนบได้ทั้งตอนนี้หรือภายหลัง'}
           </span>
@@ -2892,12 +3099,12 @@ export class CustomerController {
                 ? `<img src="${escapeHtml(ticket.pickupPhotoUrl!)}" alt="เช็กกล้องก่อนใช้" class="h-12 w-12 rounded-lg object-cover border border-emerald-300 shrink-0" />
                    <div class="min-w-0">
                      <p class="font-semibold text-emerald-800">1. ก่อนใช้ / ก่อนส่ง ✓</p>
-                     <p class="text-[10px] text-emerald-700">บันทึกแล้ว</p>
+                     <p class="text-[10px] text-emerald-700 tabular-nums">${pickupAtText ? `เวลาแนบ: ${escapeHtml(pickupAtText)}` : 'บันทึกแล้ว'}</p>
                    </div>`
                 : `<div class="h-12 w-12 rounded-lg bg-[#FFF5F8] border border-[#EBCBD6] flex items-center justify-center font-bold text-[#B9375E] shrink-0">+</div>
                    <div class="min-w-0">
                      <p class="font-semibold text-[#23191E]">1. ก่อนใช้ / ก่อนส่ง</p>
-                     <p class="text-[10px] text-[#6E5660]">แนบรูปสภาพกล้องก่อนเริ่มใช้</p>
+                     <p class="text-[10px] text-[#6E5660]">แนบรูปสภาพกล้องก่อนเริ่มใช้ (ระบุเวลา)</p>
                    </div>`
             }
           </label>
@@ -2910,12 +3117,12 @@ export class CustomerController {
                 ? `<img src="${escapeHtml(ticket.returnPhotoUrl!)}" alt="เช็กกล้องหลังใช้" class="h-12 w-12 rounded-lg object-cover border border-emerald-300 shrink-0" />
                    <div class="min-w-0">
                      <p class="font-semibold text-emerald-800">2. หลังใช้ / หลังส่ง ✓</p>
-                     <p class="text-[10px] text-emerald-700">บันทึกแล้ว</p>
+                     <p class="text-[10px] text-emerald-700 tabular-nums">${returnAtText ? `เวลาแนบ: ${escapeHtml(returnAtText)}` : 'บันทึกแล้ว'}</p>
                    </div>`
                 : `<div class="h-12 w-12 rounded-lg bg-[#FFF5F8] border border-[#EBCBD6] flex items-center justify-center font-bold text-[#B9375E] shrink-0">+</div>
                    <div class="min-w-0">
                      <p class="font-semibold text-[#23191E]">2. หลังใช้ / หลังส่ง</p>
-                     <p class="text-[10px] text-[#6E5660]">แนบครบรับมัดจำคืน</p>
+                     <p class="text-[10px] text-[#6E5660]">แนบครบรับมัดจำคืน (ระบุเวลา)</p>
                    </div>`
             }
           </label>
@@ -3117,13 +3324,15 @@ export class CustomerController {
     const formEl = root.querySelector('#customer-booking-form') as HTMLFormElement | null;
     if (!formEl) return;
     const fd = new FormData(formEl);
-    this.customerName = String(fd.get('customerName') || this.customerName).trim();
-    this.phone = String(fd.get('phone') || this.phone).trim();
-    this.guardianPhone = String(fd.get('guardianPhone') || this.guardianPhone).trim();
-    this.customerAddress = String(fd.get('customerAddress') || this.customerAddress).trim();
-    this.socialPlatform = String(fd.get('socialPlatform') || this.socialPlatform || 'IG') as SocialPlatform;
-    this.socialHandle = String(fd.get('socialHandle') || this.socialHandle).trim();
-    this.facebookHandle = String(fd.get('facebookHandle') || this.facebookHandle).trim();
+    if (fd.has('customerName')) this.customerName = String(fd.get('customerName') ?? '').trim();
+    if (fd.has('phone')) this.phone = String(fd.get('phone') ?? '').trim();
+    if (fd.has('guardianPhone')) this.guardianPhone = String(fd.get('guardianPhone') ?? '').trim();
+    if (fd.has('customerAddress')) this.customerAddress = String(fd.get('customerAddress') ?? '').trim();
+    if (fd.has('socialPlatform')) {
+      this.socialPlatform = String(fd.get('socialPlatform') ?? this.socialPlatform ?? 'IG') as SocialPlatform;
+    }
+    if (fd.has('socialHandle')) this.socialHandle = String(fd.get('socialHandle') ?? '').trim();
+    if (fd.has('facebookHandle')) this.facebookHandle = String(fd.get('facebookHandle') ?? '').trim();
     this.damageLiabilityAccepted = Boolean(fd.get('damageLiabilityAccepted'));
     this.socialVerifiedAccepted = Boolean(fd.get('socialVerifiedAccepted'));
     this.lineContacted = Boolean(fd.get('lineContacted'));
@@ -3131,39 +3340,120 @@ export class CustomerController {
     this.pdpaConsentAccepted = Boolean(fd.get('pdpaConsentAccepted'));
   }
 
+  private getStep2MissingItems(): string[] {
+    const missing: string[] = [];
+    const digitsOnly = normalizeThaiPhone(this.phone).replace(/\D/g, '');
+    const guardianDigitsOnly = normalizeThaiPhone(this.guardianPhone).replace(/\D/g, '');
+    if (this.customerName.trim().length < 2) missing.push('ชื่อ-นามสกุลผู้เช่า');
+    if (digitsOnly.length < 8) missing.push('เบอร์โทรติดต่อ (อย่างน้อย 8 หลัก)');
+    if (guardianDigitsOnly.length < 8) missing.push('เบอร์ผู้ปกครอง 1 เบอร์ (อย่างน้อย 8 หลัก)');
+    if (this.handoffMethod === 'shipping' && this.customerAddress.trim().length < 10) {
+      missing.push('ที่อยู่จัดส่งต่างจังหวัด (พร้อมอำเภอ/จังหวัด/รหัสไปรษณีย์)');
+    } else if (this.handoffMethod === 'grab' && this.customerAddress.trim().length < 2) {
+      missing.push('จุดรับ-ส่ง Grab ในโคราช');
+    }
+    if (!this.socialHandle.trim() || !this.facebookHandle.trim()) {
+      missing.push('ชื่อบัญชี Instagram (IG) และ Facebook');
+    }
+    if (!this.damageLiabilityAccepted) {
+      missing.push('ติ๊กช่องยอมรับความรับผิดชอบความเสียหายก่อนแนบเอกสาร');
+    }
+    const attachedDocs =
+      (this.idCardImage ? 1 : 0) + (this.selfieWithIdImage ? 1 : 0) + (this.paymentSlipImage ? 1 : 0);
+    if (attachedDocs < 3) {
+      missing.push(`แนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงิน (${attachedDocs}/3 รูป)`);
+    }
+    if (
+      !this.socialVerifiedAccepted ||
+      !this.lineContacted ||
+      !this.rulesAccepted ||
+      !this.pdpaConsentAccepted
+    ) {
+      missing.push('ติ๊กช่องยืนยันบัญชี IG/FB, ส่ง LINE, กฎการเช่า และ PDPA ด้านล่างให้ครบ 4 ช่อง');
+    }
+    return missing;
+  }
+
+  private renderStep2ChecklistBoxHtml(): string {
+    const missingItems = this.getStep2MissingItems();
+    return `
+      ${
+        this.step2SubmitError
+          ? `<div id="step2-submit-alert" role="alert" class="rounded-2xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 space-y-1">
+              <p>⚠️ ยังยืนยันคิวไม่ได้:</p>
+              <p class="font-medium leading-relaxed">${escapeHtml(this.step2SubmitError)}</p>
+            </div>`
+          : ''
+      }
+      <div class="rounded-xl border ${
+        missingItems.length === 0
+          ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900'
+          : 'border-[#EBCBD6] bg-[#FFF8FA] text-[#5A444E]'
+      } px-3.5 py-2.5 text-[11px] space-y-1">
+        ${
+          missingItems.length === 0
+            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูล แนบรูป 3 ใบ และติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย</p>`
+            : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอก/แนบให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
+               <ul class="list-disc pl-4 space-y-0.5">${missingItems.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`
+        }
+      </div>
+    `;
+  }
+
+  private refreshStep2ChecklistDom(root: HTMLElement): void {
+    this.step2SubmitError = '';
+    const host = root.querySelector('#step2-checklist-container');
+    if (host) {
+      host.innerHTML = this.renderStep2ChecklistBoxHtml();
+    }
+  }
+
   private validateBookingInputs(settings: StorePublicSettings): boolean {
     const digitsOnly = normalizeThaiPhone(this.phone).replace(/\D/g, '');
     const guardianDigitsOnly = normalizeThaiPhone(this.guardianPhone).replace(/\D/g, '');
-    const minAddrLen = this.handoffMethod === 'shipping' ? 10 : 5;
+    const minAddrLen = this.handoffMethod === 'shipping' ? 10 : this.handoffMethod === 'pickup' ? 0 : 2;
     if (this.customerName.trim().length < 2 || digitsOnly.length < 8 || this.customerAddress.trim().length < minAddrLen) {
-      showToast(
+      const msg =
         this.handoffMethod === 'shipping'
           ? 'ส่งขนส่งต่างจังหวัด: กรุณากรอกชื่อผู้รับ เบอร์โทร และที่อยู่จัดส่งพร้อมอำเภอ/จังหวัด/รหัสไปรษณีย์ให้ครบถ้วน'
-          : 'กรุณากรอกชื่อ เบอร์โทรศัพท์ และที่อยู่ให้ครบถ้วน',
-        'warning',
-      );
+          : this.handoffMethod === 'pickup'
+            ? 'กรุณากรอกชื่อ-นามสกุล และเบอร์โทรศัพท์ติดต่อให้ครบถ้วน (อย่างน้อย 8 หลัก)'
+            : 'กรุณากรอกชื่อ เบอร์โทรศัพท์ และจุดรับ-ส่ง Grab ให้ครบถ้วน';
+      this.step2SubmitError = msg;
+      showToast(msg, 'warning');
       return false;
     }
     if (guardianDigitsOnly.length < 8) {
-      showToast('กรุณากรอกเบอร์ผู้ปกครอง 1 เบอร์ให้ครบถ้วน (อย่างน้อย 8 หลัก)', 'warning');
+      const msg = 'กรุณากรอกเบอร์ผู้ปกครอง 1 เบอร์ให้ครบถ้วน (อย่างน้อย 8 หลัก)';
+      this.step2SubmitError = msg;
+      showToast(msg, 'warning');
       return false;
     }
     if (!this.socialHandle.trim() || !this.facebookHandle.trim()) {
-      showToast('กรุณากรอกชื่อบัญชีหรือลิงก์ทั้ง Instagram (IG) และ Facebook ให้ครบถ้วน', 'warning');
+      const msg = 'กรุณากรอกชื่อบัญชีหรือลิงก์ทั้ง Instagram (IG) และ Facebook ให้ครบถ้วน';
+      this.step2SubmitError = msg;
+      showToast(msg, 'warning');
       return false;
     }
     if (!this.damageLiabilityAccepted) {
-      showToast('กรุณาติ๊กยอมรับชดใช้ค่าเสียหายทุกกรณีหากกล้องเสียหายก่อนจึงจะส่งเอกสารได้', 'warning');
+      const msg = 'กรุณาติ๊กยอมรับชดใช้ค่าเสียหายทุกกรณีหากกล้องเสียหายก่อนจึงจะส่งเอกสารได้';
+      this.step2SubmitError = msg;
+      showToast(msg, 'warning');
       return false;
     }
     if (!this.idCardImage || !this.selfieWithIdImage || !this.paymentSlipImage) {
-      showToast('กรุณาถ่ายรูปหรือแนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป', 'warning');
+      const msg = 'กรุณาถ่ายรูปหรือแนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป';
+      this.step2SubmitError = msg;
+      showToast(msg, 'warning');
       return false;
     }
     if (!this.socialVerifiedAccepted || !this.lineContacted || !this.rulesAccepted || !this.pdpaConsentAccepted) {
-      showToast(`กรุณายืนยันบัญชี IG/Facebook ทักไลน์ ${settings.lineId} ยอมรับกฎในการเช่า และยินยอม PDPA`, 'warning');
+      const msg = `กรุณายืนยันบัญชี IG/Facebook ทักไลน์ ${settings.lineId} ยอมรับกฎในการเช่า และยินยอม PDPA ด้านล่างให้ครบ 4 ช่อง`;
+      this.step2SubmitError = msg;
+      showToast(msg, 'warning');
       return false;
     }
+    this.step2SubmitError = '';
     return true;
   }
 
@@ -3172,38 +3462,53 @@ export class CustomerController {
     if (!this.validateBookingInputs(settings)) {
       this.bookingStep = 2;
       this.onStateChange();
+      requestAnimationFrame(() => {
+        document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
 
     const cam = this.getSelectedCamera();
     if (cam.isActive === false) {
-      showToast(`กล้อง ${cam.name} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`, 'warning');
+      this.step2SubmitError = `กล้อง ${cam.name} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`;
+      showToast(this.step2SubmitError, 'warning');
       this.bookingStep = 1;
       this.onStateChange();
       return;
+    }
+
+    const maxExtraBat = Math.max(0, Math.min(4, cam.batteriesAvailable - 1));
+    if (this.extraBatteries > maxExtraBat) {
+      this.extraBatteries = maxExtraBat;
     }
 
     const pricing = this.computePricing(cam, this.loyaltySummary, settings);
 
     if (pricing.remainingUnitsForRange === 0 || isCameraLockedUntilReturned(cam, this.getSlots())) {
-      showToast('กล้องหรือช่วงเวลานี้มีผู้จองเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่น', 'error');
+      this.step2SubmitError = 'กล้องหรือช่วงเวลานี้มีผู้จองเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่น';
+      showToast(this.step2SubmitError, 'error');
       this.bookingStep = 1;
       this.onStateChange();
       return;
     }
 
+    this.step2SubmitError = '';
     this.isSubmitting = true;
     if (triggerBtn) {
       triggerBtn.disabled = true;
       triggerBtn.textContent = 'กำลังออกตั๋ว...';
     }
     try {
+      const effectiveAddress =
+        this.customerAddress.trim() ||
+        (this.handoffMethod === 'pickup' ? 'มารับเองหน้าร้านโคราช (บ้านเลขที่ 90/1)' : '');
+
       const receipt = await createBookingOrder({
         cameraId: cam.id,
         customerName: this.customerName,
         phone: normalizeThaiPhone(this.phone),
         guardianPhone: normalizeThaiPhone(this.guardianPhone),
-        customerAddress: this.customerAddress,
+        customerAddress: effectiveAddress,
         socialHandle: this.socialHandle,
         facebookHandle: this.facebookHandle,
         rentalType: this.rentalType,
@@ -3231,11 +3536,17 @@ export class CustomerController {
       this.currentReceiptTicket = receipt;
       this.handoffModalOpen = true;
       this.condTicketId = `#${receipt.id.toUpperCase()}`;
+      this.unitLookupTicketId = `#${receipt.id.toUpperCase()}`;
+      this.subscribeToReceiptUnitPhotos(receipt.id);
       this.bookingStep = 1;
       this.handoffMethod = 'grab';
       this.rentReflex = false;
       this.extraBatteries = 0;
       this.damageLiabilityAccepted = false;
+      this.socialVerifiedAccepted = false;
+      this.lineContacted = false;
+      this.rulesAccepted = false;
+      this.pdpaConsentAccepted = false;
       this.customerName = '';
       this.phone = '';
       this.guardianPhone = '';
@@ -3250,6 +3561,7 @@ export class CustomerController {
       this.appliedPromo = null;
       this.promoInput = '';
       this.loyaltySummary = null;
+      this.step2SubmitError = '';
       if (receipt.createdSlot) {
         this.onOptimisticSlotAdded?.(receipt.createdSlot);
       }
@@ -3261,7 +3573,12 @@ export class CustomerController {
         'success',
       );
     } catch (err) {
-      showToast(formatFriendlyError(err, 'ส่งคำสั่งจองไม่สำเร็จ'), 'error');
+      const friendly = formatFriendlyError(err, 'ส่งคำสั่งจองไม่สำเร็จ');
+      this.step2SubmitError = friendly;
+      showToast(friendly, 'error');
+      requestAnimationFrame(() => {
+        document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     } finally {
       this.isSubmitting = false;
       this.onStateChange();
@@ -3367,6 +3684,38 @@ export class CustomerController {
       this.onStateChange();
     });
 
+    // Ticket ID lookup for admin-attached real camera photos
+    root.querySelector('#unit-photo-ticket-input')?.addEventListener('input', (e) => {
+      this.unitLookupTicketId = (e.currentTarget as HTMLInputElement).value;
+    });
+
+    root.querySelector('#unit-photo-lookup-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.isCheckingUnitPhotos) return;
+      const cleanId = this.unitLookupTicketId.trim().replace(/^#/, '').toLowerCase();
+      if (!cleanId) {
+        showToast('กรุณากรอกรหัสตั๋ว (เช่น #BK_...)', 'warning');
+        return;
+      }
+      this.isCheckingUnitPhotos = true;
+      this.onStateChange();
+      try {
+        const res = await fetchBookingUnitPhotosPublic(cleanId);
+        this.unitLookupResult = res;
+        this.unitLookupCheckedId = cleanId;
+        if (res && res.photoUrls.length > 0) {
+          showToast(`พบรูปกล้องจริงที่แอดมินถ่ายส่งให้แล้ว (${res.photoUrls.length} รูป)`, 'success');
+        } else {
+          showToast('กำลังรอแอดมินถ่ายรูปตัวกล้องจริงแนบให้สำหรับตั๋วนี้ค่ะ', 'pink');
+        }
+      } catch (err) {
+        showToast(formatFriendlyError(err, 'เปิดดูรูปกล้องจริงไม่สำเร็จ'), 'error');
+      } finally {
+        this.isCheckingUnitPhotos = false;
+        this.onStateChange();
+      }
+    });
+
     // Write-only Condition Photo Portal (Ticket ID + Phone)
     root.querySelector('#cond-ticket-input')?.addEventListener('input', (e) => {
       this.condTicketId = (e.currentTarget as HTMLInputElement).value;
@@ -3397,21 +3746,29 @@ export class CustomerController {
       this.isUploadingCondPhoto = true;
       this.onStateChange();
       try {
-        const compressed = await compressImageToDataUrl(file, 500, 0.46, 78000);
+        const { dataUrl, capturedAtIso } = await compressConditionPhotoWithTimestamp(
+          file,
+          this.condKind,
+          560,
+          0.48,
+          90000,
+        );
         const res = await submitConditionPhotoByTicketAndPhone(
           this.condTicketId,
           this.condPhone,
           this.condKind,
-          compressed,
+          dataUrl,
         );
+        const atLabel = formatThaiTimestamp(res.submittedAtIso || capturedAtIso);
         const bothDone = res.hasPickupPhoto && res.hasReturnPhoto;
         this.condPhotoStatusMsg = bothDone
-          ? 'บันทึกรูปเช็กสภาพกล้องครบทั้ง 2 รูป (ก่อน–หลัง) เรียบร้อยแล้ว แอดมินจะตรวจคืนมัดจำให้อัตโนมัติ'
-          : `บันทึกรูป${this.condKind === 'pickup' ? 'ก่อนใช้ / ก่อนส่ง' : 'หลังใช้ / หลังส่ง'}สำเร็จแล้ว!`;
+          ? `บันทึกรูปเช็กสภาพกล้องครบทั้ง 2 รูป (ก่อน–หลัง) เรียบร้อยแล้ว (ล่าสุด ${atLabel}) แอดมินจะตรวจคืนมัดจำให้อัตโนมัติ`
+          : `บันทึกรูป${this.condKind === 'pickup' ? 'ก่อนใช้ / ก่อนส่ง' : 'หลังใช้ / หลังส่ง'}สำเร็จแล้ว! เวลาที่แนบ: ${atLabel}`;
         showToast(this.condPhotoStatusMsg, 'success');
       } catch (err) {
         showToast(formatFriendlyError(err, 'บันทึกรูปสภาพกล้องไม่สำเร็จ'), 'error');
       } finally {
+        condFileInput.value = '';
         this.isUploadingCondPhoto = false;
         this.onStateChange();
       }
@@ -4009,6 +4366,8 @@ export class CustomerController {
           isActive: true,
         });
         showToast(`ใช้โค้ด ${res.code} (${badge}) สำเร็จ`, 'success');
+      } catch (err) {
+        showToast(formatFriendlyError(err, 'ตรวจสอบโค้ดส่วนลดไม่สำเร็จ'), 'error');
       } finally {
         this.isApplyingPromo = false;
         this.onStateChange();
@@ -4045,41 +4404,52 @@ export class CustomerController {
     if (formEl) {
       formEl.querySelector<HTMLInputElement>('[name="customerName"]')?.addEventListener('input', (e) => {
         this.customerName = (e.currentTarget as HTMLInputElement).value;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="phone"]')?.addEventListener('input', (e) => {
         this.phone = (e.currentTarget as HTMLInputElement).value;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="guardianPhone"]')?.addEventListener('input', (e) => {
         this.guardianPhone = (e.currentTarget as HTMLInputElement).value;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLTextAreaElement>('[name="customerAddress"]')?.addEventListener('input', (e) => {
         this.customerAddress = (e.currentTarget as HTMLTextAreaElement).value;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLSelectElement>('[name="socialPlatform"]')?.addEventListener('change', (e) => {
         this.socialPlatform = (e.currentTarget as HTMLSelectElement).value as SocialPlatform;
       });
       formEl.querySelector<HTMLInputElement>('[name="socialHandle"]')?.addEventListener('input', (e) => {
         this.socialHandle = (e.currentTarget as HTMLInputElement).value;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="facebookHandle"]')?.addEventListener('input', (e) => {
         this.facebookHandle = (e.currentTarget as HTMLInputElement).value;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="damageLiabilityAccepted"]')?.addEventListener('change', (e) => {
         this.syncStep3FormFields(root);
         this.damageLiabilityAccepted = (e.currentTarget as HTMLInputElement).checked;
+        this.step2SubmitError = '';
         this.onStateChange();
       });
       formEl.querySelector<HTMLInputElement>('[name="socialVerifiedAccepted"]')?.addEventListener('change', (e) => {
         this.socialVerifiedAccepted = (e.currentTarget as HTMLInputElement).checked;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="lineContacted"]')?.addEventListener('change', (e) => {
         this.lineContacted = (e.currentTarget as HTMLInputElement).checked;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="rulesAccepted"]')?.addEventListener('change', (e) => {
         this.rulesAccepted = (e.currentTarget as HTMLInputElement).checked;
+        this.refreshStep2ChecklistDom(root);
       });
       formEl.querySelector<HTMLInputElement>('[name="pdpaConsentAccepted"]')?.addEventListener('change', (e) => {
         this.pdpaConsentAccepted = (e.currentTarget as HTMLInputElement).checked;
+        this.refreshStep2ChecklistDom(root);
       });
 
       formEl.addEventListener('submit', (e) => {
@@ -4136,23 +4506,39 @@ export class CustomerController {
         const kind = input.dataset.uploadReceiptPhoto as 'pickup' | 'return';
         if (!file || !ticket || (kind !== 'pickup' && kind !== 'return')) return;
         try {
-          const compressed = await compressImageToDataUrl(file, 420, 0.44, 68000);
-          this.currentReceiptTicket = await uploadReceiptConditionPhotoCustomer(
+          const { dataUrl, capturedAtIso } = await compressConditionPhotoWithTimestamp(
+            file,
+            kind,
+            560,
+            0.48,
+            90000,
+          );
+          const updatedTicket = await uploadReceiptConditionPhotoCustomer(
             ticket.id,
             ticket.receiptToken,
             kind,
-            compressed,
+            dataUrl,
             ticket,
           );
+          const atIso = kind === 'pickup' ? updatedTicket.pickupPhotoAt || capturedAtIso : updatedTicket.returnPhotoAt || capturedAtIso;
+          if (kind === 'pickup') {
+            updatedTicket.pickupPhotoAt = atIso;
+          } else {
+            updatedTicket.returnPhotoAt = atIso;
+          }
+          this.currentReceiptTicket = updatedTicket;
+          const atLabel = formatThaiTimestamp(atIso);
           showToast(
             kind === 'pickup'
-              ? 'แนบรูปก่อนใช้ / ก่อนส่งเรียบร้อยแล้ว (อย่าลืมแนบรูปหลังใช้ / หลังส่งเพื่อรับมัดจำ ฿100 คืน)'
-              : 'แนบรูปหลังใช้ / หลังส่งเรียบร้อยแล้ว รอแอดมินตรวจสอบเพื่อโอนคืนมัดจำ ฿100',
+              ? `แนบรูปก่อนใช้ / ก่อนส่งเรียบร้อยแล้ว (${atLabel}) (อย่าลืมแนบรูปหลังใช้ / หลังส่งเพื่อรับมัดจำ ฿100 คืน)`
+              : `แนบรูปหลังใช้ / หลังส่งเรียบร้อยแล้ว (${atLabel}) รอแอดมินตรวจสอบเพื่อโอนคืนมัดจำ ฿100`,
             'success',
           );
           this.onStateChange();
         } catch (err) {
           showToast(formatFriendlyError(err, 'แนบรูปไม่สำเร็จ กรุณาลองใหม่'), 'error');
+        } finally {
+          input.value = '';
         }
       });
     });

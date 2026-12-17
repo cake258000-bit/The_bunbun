@@ -11,6 +11,8 @@ import {
   adjustMemberStampsAdmin,
   clearAllCameraImagesAdmin,
   completeInspectionRefundAndDeleteAdmin,
+  compressAdminUnitPhotoWithTimestamp,
+  compressConditionPhotoWithTimestamp,
   compressImageToDataUrl,
   confirmBookingDepositAdmin,
   createManualBookingAdmin,
@@ -33,6 +35,7 @@ import {
   isFirebaseAdminAuthenticated,
   PICKUP_MAP_IMAGE_PATH,
   pushLocalDataToCloudAdmin,
+  saveBookingUnitPhotosAdmin,
   saveCameraAdmin,
   savePromoAdmin,
   saveQueueSlotAdmin,
@@ -73,6 +76,7 @@ import {
   escapeHtml,
   formatFriendlyError,
   formatPromoBadge,
+  formatThaiTimestamp,
   formatTHB,
   getBookingNetRentalPrice,
   getCameraDailyPackages,
@@ -141,6 +145,7 @@ export class AdminController {
   private uploadedRealCameraImages: string[] = [];
   private togglingCamIds = new Set<string>();
   private realPhotoBusyCamIds = new Set<string>();
+  private unitPhotoBusyOrderIds = new Set<string>();
   private deletingCamIds = new Set<string>();
   private uploadedQrImage: string | null = null;
   private uploadedReflexImage: string | null = null;
@@ -1059,6 +1064,19 @@ export class AdminController {
                               </td>
                               <td class="px-4 py-3 text-[11px]">
                                 <div class="flex flex-wrap items-center gap-1.5">
+                                  ${(() => {
+                                    const unitPhotos = o.unitPhotoUrls || [];
+                                    const isBusy = this.unitPhotoBusyOrderIds.has(o.id);
+                                    return `
+                                      <span class="rounded px-2 py-0.5 ${unitPhotos.length > 0 ? 'bg-emerald-500/15 text-emerald-300 font-semibold' : 'bg-amber-500/15 text-amber-200'}">
+                                        รูปกล้องจริงให้ลูกค้า: ${unitPhotos.length > 0 ? `${unitPhotos.length}/3 ✓` : 'ยังไม่ถ่ายแนบ'}
+                                      </span>
+                                      <label class="rounded border border-[#FF4D8D]/45 bg-[#FF4D8D]/15 px-2 py-0.5 text-[10px] font-semibold text-[#FF85B3] hover:bg-[#FF4D8D]/25 ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}">
+                                        ${isBusy ? 'กำลังอัปโหลด...' : unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'ครบ 3 รูป' : '+ ถ่าย/แนบรูปกล้องจริง'}
+                                        <input type="file" accept="image/*" multiple data-upload-order-unit-photos="${escapeHtml(o.id)}" ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'disabled' : ''} class="hidden" />
+                                      </label>
+                                    `;
+                                  })()}
                                   <span class="rounded px-2 py-0.5 ${dep.hasPickupPhoto ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}">
                                     รับกล้อง: ${dep.hasPickupPhoto ? 'แนบแล้ว ✓' : 'ยังไม่แนบ'}
                                   </span>
@@ -1227,6 +1245,12 @@ export class AdminController {
                       <span class="inline-block rounded-lg border px-2.5 py-1 text-xs ${getStatusClasses(o.status)}">
                         ${getStatusLabel(o.status)}
                       </span>
+                      ${(() => {
+                        const unitPhotos = o.unitPhotoUrls || [];
+                        return `<p class="text-[11px] ${unitPhotos.length > 0 ? 'text-emerald-300 font-semibold' : 'text-amber-300'}">
+                          รูปจริงให้ลูกค้า: ${unitPhotos.length > 0 ? `${unitPhotos.length}/3 ✓` : 'ยังไม่ถ่ายแนบ'}
+                        </p>`;
+                      })()}
                       <p class="text-[11px] text-zinc-400">
                         รูปรับ: <span class="${dep.hasPickupPhoto ? 'text-emerald-300' : 'text-zinc-500'}">${dep.hasPickupPhoto ? '✓' : '✗'}</span> · รูปคืน: <span class="${dep.hasReturnPhoto ? 'text-emerald-300' : 'text-zinc-500'}">${dep.hasReturnPhoto ? '✓' : '✗'}</span>
                       </p>
@@ -1238,6 +1262,14 @@ export class AdminController {
                     </td>
                     <td class="px-4 py-3.5 text-right">
                       <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        ${(() => {
+                          const unitPhotos = o.unitPhotoUrls || [];
+                          const isBusy = this.unitPhotoBusyOrderIds.has(o.id);
+                          return `<label class="rounded-lg border border-[#FF4D8D]/45 bg-[#FF4D8D]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FF85B3] hover:bg-[#FF4D8D]/25 whitespace-nowrap ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}">
+                            ${isBusy ? 'กำลังอัปโหลด...' : unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'รูปจริงครบ 3/3 ✓' : `📸 แนบรูปจริง (${unitPhotos.length}/3)`}
+                            <input type="file" accept="image/*" multiple data-upload-order-unit-photos="${escapeHtml(o.id)}" ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'disabled' : ''} class="hidden" />
+                          </label>`;
+                        })()}
                         <button type="button" data-edit-order-queue="${escapeHtml(o.id)}" class="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-[#FF4D8D] whitespace-nowrap">
                           แก้ไขคิว
                         </button>
@@ -1309,6 +1341,25 @@ export class AdminController {
             </div>
           </div>
 
+          ${(() => {
+            const readyRealCount = cameras.filter((c) => c.realCameraImages && c.realCameraImages.length > 0).length;
+            return `
+              <div class="rounded-2xl border border-[#FF4D8D]/30 bg-[#131116] px-4 py-3 text-xs space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="font-semibold text-[#FF85B3]">
+                    📸 วิธีแนบรูปจริงตัวกล้องให้ลูกค้า: แอดมินถ่ายแนบรายออเดอร์หลังลูกค้าจองเสร็จในแท็บ "คิวจอง"
+                  </span>
+                  <span class="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300 tabular-nums">
+                    รูปสำรองประจำรุ่น: ${readyRealCount}/${cameras.length} รุ่น
+                  </span>
+                </div>
+                <p class="text-[11px] text-zinc-400">
+                  รูปจริงตัวกล้องที่ลูกค้าจะได้เห็น ให้แอดมินถ่ายและกดปุ่ม "📸 แนบรูปจริง" บนคิวของลูกค้าคนนั้นหลังจองเสร็จได้เลย (ส่วนรูปในหน้านี้นำไว้เป็นรูปกลางประจำรุ่นเท่านั้น)
+                </p>
+              </div>
+            `;
+          })()}
+
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             ${cameras
               .map((cam) => {
@@ -1370,9 +1421,16 @@ export class AdminController {
                     </div>
 
                     <!-- Dedicated Real Camera Photos Slot (Shown to Customers Right After Booking) -->
-                    <div class="rounded-xl border border-[#FF4D8D]/35 bg-[#120D12] p-2.5 space-y-2 text-xs">
+                    <div class="rounded-xl border ${
+                      realPhotos.length > 0 ? 'border-emerald-500/35 bg-[#0D1412]' : 'border-amber-500/35 bg-[#15110B]'
+                    } p-2.5 space-y-2 text-xs">
                       <div class="flex flex-wrap items-center justify-between gap-1.5">
-                        <span class="text-[11px] font-semibold text-[#FF85B3]">📸 ที่วางรูปจริงตัวกล้อง (${realPhotos.length}/${BLUEPRINT_LIMITS.realCameraImagesMaxCount} รูป)</span>
+                        <div class="flex items-center gap-1.5">
+                          <span class="text-[11px] font-semibold text-[#FF85B3]">📸 รูปจริงตัวกล้อง (${realPhotos.length}/${BLUEPRINT_LIMITS.realCameraImagesMaxCount})</span>
+                          <span class="rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+                            realPhotos.length > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'
+                          }">${realPhotos.length > 0 ? 'พร้อมโชว์หลังจอง ✓' : 'ยังไม่แนบรูปจริง'}</span>
+                        </div>
                         <label class="rounded-lg border border-[#FF4D8D]/45 bg-[#FF4D8D]/15 px-2.5 py-1 text-[10px] font-semibold text-[#FF85B3] hover:bg-[#FF4D8D]/25 ${isRealBusy || realPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}">
                           ${isRealBusy ? 'กำลังอัปโหลด...' : realPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'ครบ 3 รูปแล้ว' : '+ แนบรูปจริงกล้อง (สูงสุด 3 รูป)'}
                           <input type="file" accept="image/*" multiple data-add-card-real-img="${escapeHtml(cam.id)}" ${isRealBusy || realPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'disabled' : ''} class="hidden" />
@@ -2364,6 +2422,53 @@ export class AdminController {
             </div>
           </div>
 
+          <!-- Admin Post-Booking Real Camera Unit Photos (Customer Sees on Ticket) -->
+          ${(() => {
+            const unitPhotos = o.unitPhotoUrls || [];
+            const isBusy = this.unitPhotoBusyOrderIds.has(o.id);
+            return `
+              <div class="rounded-xl border-2 border-[#FF4D8D]/45 bg-[#191117] p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p class="text-sm font-semibold text-[#FF85B3]">📸 ถ่าย/แนบรูปตัวกล้องจริงให้ลูกค้า (หลังลูกค้าจองเสร็จ)</p>
+                    <p class="text-[11px] text-zinc-300 mt-0.5">
+                      รูปที่แนบตรงนี้จะไปแสดงบนหน้าตั๋วของลูกค้า (รหัสตั๋ว <strong class="font-mono text-white">#${escapeHtml(o.id.toUpperCase())}</strong>) ทันทีแบบเรียลไทม์
+                    </p>
+                  </div>
+                  <label class="rounded-xl bg-[#FF4D8D] px-3.5 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#FF6BA0] ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'opacity-50 pointer-events-none' : 'cursor-pointer'} whitespace-nowrap shrink-0">
+                    ${isBusy ? 'กำลังประทับเวลา & อัปโหลด...' : unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'แนบครบ 3 รูปแล้ว ✓' : `+ ถ่ายรูป / เลือกรูปกล้องจริง (${unitPhotos.length}/3)`}
+                    <input type="file" accept="image/*" multiple data-upload-order-unit-photos="${escapeHtml(o.id)}" ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'disabled' : ''} class="hidden" />
+                  </label>
+                </div>
+                ${
+                  unitPhotos.length > 0
+                    ? `<div class="space-y-2">
+                        <div class="grid grid-cols-3 gap-2.5">
+                          ${unitPhotos
+                            .map(
+                              (src, idx) => `
+                            <div class="relative rounded-xl overflow-hidden border border-emerald-500/35 bg-black">
+                              <button type="button" data-zoom-img="${escapeHtml(src)}" data-zoom-title="รูปกล้องจริงออเดอร์ ${escapeHtml(o.id.toUpperCase())} #${idx + 1}" class="block w-full">
+                                <img src="${escapeHtml(src)}" alt="Unit photo ${idx + 1}" class="h-28 w-full object-cover hover:scale-105 transition-transform" />
+                              </button>
+                              <button type="button" data-remove-order-unit-photo="${escapeHtml(o.id)}" data-img-idx="${idx}" title="ลบรูปนี้" class="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/85 text-xs font-bold text-rose-300 hover:bg-rose-500 hover:text-white">×</button>
+                            </div>
+                          `,
+                            )
+                            .join('')}
+                        </div>
+                        <p class="text-[11px] text-emerald-300 tabular-nums">
+                          ✓ ส่งขึ้นตั๋วลูกค้าแล้ว (${unitPhotos.length} รูป)${o.unitPhotoCapturedAt ? ` · แนบเมื่อ ${escapeHtml(formatThaiTimestamp(o.unitPhotoCapturedAt))}` : ''}
+                        </p>
+                      </div>`
+                    : `<div class="rounded-xl border border-dashed border-[#FF4D8D]/35 bg-[#0B0A0D] px-4 py-4 text-center text-xs text-zinc-400">
+                        ยังไม่ได้แนบรูปกล้องจริงให้ออเดอร์นี้ — แอดมินสามารถกดปุ่มสีชมพูด้านขวาบนเพื่อถ่ายรูปตัวกล้องจริงที่เตรียมให้ลูกค้าได้เลยค่ะ
+                      </div>`
+                }
+              </div>
+            `;
+          })()}
+
           <!-- 3 KYC & Payment Photos -->
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div class="space-y-1.5">
@@ -2471,7 +2576,7 @@ export class AdminController {
                     ? `<button type="button" data-zoom-img="${escapeHtml(o.pickupPhotoUrl)}" data-zoom-title="เช็กสภาพกล้องก่อนใช้/ก่อนส่ง - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-lg border border-emerald-500/30 bg-black">
                         <img src="${escapeHtml(o.pickupPhotoUrl)}" alt="Pickup Condition" class="h-36 w-full object-cover" />
                       </button>
-                      ${o.pickupPhotoAt ? `<p class="text-[10px] text-zinc-500 tabular-nums">อัปโหลดเมื่อ: ${escapeHtml(o.pickupPhotoAt.replace('T', ' '))}</p>` : ''}`
+                      ${o.pickupPhotoAt ? `<p class="text-[10px] text-emerald-300 tabular-nums">เวลาที่แนบ: ${escapeHtml(formatThaiTimestamp(o.pickupPhotoAt))}</p>` : ''}`
                     : `<div class="flex h-28 items-center justify-center rounded-lg border border-dashed border-white/15 text-[11px] text-zinc-500">
                         รอลูกค้าเช็กสภาพกล้องก่อนใช้ / ก่อนส่งในเว็บ (หรือแอดมินช่วยแนบ)
                       </div>`
@@ -2491,7 +2596,7 @@ export class AdminController {
                     ? `<button type="button" data-zoom-img="${escapeHtml(o.returnPhotoUrl)}" data-zoom-title="เช็กสภาพกล้องหลังใช้/หลังส่ง - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-lg border border-emerald-500/30 bg-black">
                         <img src="${escapeHtml(o.returnPhotoUrl)}" alt="Return Condition" class="h-36 w-full object-cover" />
                       </button>
-                      ${o.returnPhotoAt ? `<p class="text-[10px] text-zinc-500 tabular-nums">อัปโหลดเมื่อ: ${escapeHtml(o.returnPhotoAt.replace('T', ' '))}</p>` : ''}`
+                      ${o.returnPhotoAt ? `<p class="text-[10px] text-emerald-300 tabular-nums">เวลาที่แนบ: ${escapeHtml(formatThaiTimestamp(o.returnPhotoAt))}</p>` : ''}`
                     : `<div class="flex h-28 items-center justify-center rounded-lg border border-dashed border-white/15 text-[11px] text-zinc-500">
                         รอลูกค้าเช็กสภาพกล้องหลังใช้ / หลังส่งในเว็บ (หรือแอดมินช่วยแนบ)
                       </div>`
@@ -3915,6 +4020,107 @@ export class AdminController {
       }
     });
 
+    // Admin post-booking real camera unit photos upload (up to 3 photos per customer order)
+    root.querySelectorAll<HTMLInputElement>('[data-upload-order-unit-photos]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        const orderId = input.dataset.uploadOrderUnitPhotos || '';
+        const files = Array.from(input.files || []);
+        if (!orderId || files.length === 0 || this.unitPhotoBusyOrderIds.has(orderId)) return;
+        const targetOrder =
+          this.orders.find((item) => item.id === orderId) ||
+          (this.inspectedOrder?.id === orderId ? this.inspectedOrder : null);
+        if (!targetOrder) return;
+        const current = [...(targetOrder.unitPhotoUrls || [])];
+        const remaining = BLUEPRINT_LIMITS.realCameraImagesMaxCount - current.length;
+        if (remaining <= 0) {
+          input.value = '';
+          showToast('แนบรูปกล้องจริงได้สูงสุด 3 รูปต่อออเดอร์ (ลบรูปเดิมก่อนเพิ่มใหม่)', 'warning');
+          return;
+        }
+        this.unitPhotoBusyOrderIds.add(orderId);
+        this.onStateChange();
+        try {
+          const nextUrls = [...current];
+          let lastCapturedIso = new Date().toISOString();
+          for (const file of files.slice(0, remaining)) {
+            const { dataUrl, capturedAtIso } = await compressAdminUnitPhotoWithTimestamp(
+              file,
+              540,
+              0.48,
+              85000,
+            );
+            nextUrls.push(dataUrl);
+            lastCapturedIso = capturedAtIso;
+          }
+          const saved = await saveBookingUnitPhotosAdmin(orderId, nextUrls, lastCapturedIso);
+          const patch: Partial<BookingOrder> = {
+            unitPhotoUrls: saved.photoUrls,
+            unitPhotoCapturedAt: saved.capturedAtIso,
+            ...(targetOrder.pickupPhotoUrl
+              ? {}
+              : {
+                  pickupPhotoUrl: saved.photoUrls[0],
+                  pickupPhotoAt: saved.capturedAtIso,
+                }),
+          };
+          this.orders = this.orders.map((item) =>
+            item.id === orderId ? { ...item, ...patch } : item,
+          );
+          if (this.inspectedOrder?.id === orderId) {
+            this.inspectedOrder = { ...this.inspectedOrder, ...patch };
+          }
+          showToast(
+            `แนบรูปกล้องจริงส่งให้คุณ ${targetOrder.customerName} เรียบร้อย (${saved.photoUrls.length} รูป · ${formatThaiTimestamp(saved.capturedAtIso)})`,
+            'success',
+          );
+        } catch (err) {
+          showToast(formatFriendlyError(err, 'แนบรูปกล้องจริงให้ออเดอร์ไม่สำเร็จ'), 'error');
+        } finally {
+          input.value = '';
+          this.unitPhotoBusyOrderIds.delete(orderId);
+          this.onStateChange();
+        }
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-remove-order-unit-photo]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const orderId = btn.dataset.removeOrderUnitPhoto || '';
+        const imgIdx = Number(btn.dataset.imgIdx);
+        if (!orderId || Number.isNaN(imgIdx) || this.unitPhotoBusyOrderIds.has(orderId)) return;
+        const targetOrder =
+          this.orders.find((item) => item.id === orderId) ||
+          (this.inspectedOrder?.id === orderId ? this.inspectedOrder : null);
+        if (!targetOrder) return;
+        const nextUrls = (targetOrder.unitPhotoUrls || []).filter((_, i) => i !== imgIdx);
+        this.unitPhotoBusyOrderIds.add(orderId);
+        this.onStateChange();
+        try {
+          const saved = await saveBookingUnitPhotosAdmin(
+            orderId,
+            nextUrls,
+            nextUrls.length > 0 ? new Date().toISOString() : '',
+          );
+          const patch: Partial<BookingOrder> = {
+            unitPhotoUrls: saved.photoUrls,
+            unitPhotoCapturedAt: saved.capturedAtIso,
+          };
+          this.orders = this.orders.map((item) =>
+            item.id === orderId ? { ...item, ...patch } : item,
+          );
+          if (this.inspectedOrder?.id === orderId) {
+            this.inspectedOrder = { ...this.inspectedOrder, ...patch };
+          }
+          showToast('ลบรูปกล้องจริงออกจากออเดอร์แล้ว', 'success');
+        } catch (err) {
+          showToast(formatFriendlyError(err, 'ลบรูปกล้องจริงไม่สำเร็จ'), 'error');
+        } finally {
+          this.unitPhotoBusyOrderIds.delete(orderId);
+          this.onStateChange();
+        }
+      });
+    });
+
     root.querySelectorAll<HTMLInputElement>('[data-admin-upload-condition]').forEach((input) => {
       input.addEventListener('change', async (e) => {
         const el = e.currentTarget as HTMLInputElement;
@@ -3923,9 +4129,15 @@ export class AdminController {
         const o = this.inspectedOrder;
         if (!file || !o) return;
         try {
-          const dataUrl = await compressImageToDataUrl(file, 640, 0.52, 140000);
+          const { dataUrl, capturedAtIso } = await compressConditionPhotoWithTimestamp(
+            file,
+            kind,
+            560,
+            0.48,
+            90000,
+          );
           await uploadBookingConditionPhotoAdmin(o.id, kind, dataUrl);
-          const photoAt = new Date().toISOString();
+          const photoAt = capturedAtIso;
           const patch: Partial<BookingOrder> =
             kind === 'pickup'
               ? { pickupPhotoUrl: dataUrl, pickupPhotoAt: photoAt }
@@ -3933,15 +4145,18 @@ export class AdminController {
           const updated: BookingOrder = { ...o, ...patch };
           this.inspectedOrder = updated;
           this.orders = this.orders.map((item) => (item.id === updated.id ? updated : item));
+          const atLabel = formatThaiTimestamp(photoAt);
           showToast(
             kind === 'pickup'
-              ? 'บันทึกรูปตอนรับกล้องเรียบร้อยแล้ว'
-              : 'บันทึกรูปตอนคืนกล้องเรียบร้อยแล้ว',
+              ? `บันทึกรูปตอนรับกล้องเรียบร้อยแล้ว (${atLabel})`
+              : `บันทึกรูปตอนคืนกล้องเรียบร้อยแล้ว (${atLabel})`,
             'success',
           );
           this.onStateChange();
         } catch (err) {
           showToast(formatFriendlyError(err, 'อัปโหลดรูปสภาพกล้องไม่สำเร็จ'), 'error');
+        } finally {
+          el.value = '';
         }
       });
     });
@@ -4126,7 +4341,7 @@ export class AdminController {
         try {
           const nextImages = [...current];
           for (const file of files.slice(0, remainingSlots)) {
-            const compressed = await compressImageToDataUrl(file, 560, 0.56, 110000);
+            const compressed = await compressImageToDataUrl(file, 520, 0.50, 90000);
             nextImages.push(compressed);
           }
           const updated = await updateCameraRealPhotosAdmin(camId, nextImages);
@@ -4184,7 +4399,7 @@ export class AdminController {
       }
       try {
         for (const file of files.slice(0, remainingSlots)) {
-          const dataUrl = await compressImageToDataUrl(file, 560, 0.56, 110000);
+          const dataUrl = await compressImageToDataUrl(file, 520, 0.50, 90000);
           this.uploadedRealCameraImages.push(dataUrl);
         }
         showToast('เพิ่มรูปจริงตัวกล้องเรียบร้อย (กดบันทึกกล้องเพื่อยืนยัน)', 'success');

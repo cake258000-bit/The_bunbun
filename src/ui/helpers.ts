@@ -423,6 +423,20 @@ export function formatThaiBookingDate(dateKey: string): {
   };
 }
 
+export function formatThaiTimestamp(isoOrDate?: string | Date | null): string {
+  if (!isoOrDate) return '';
+  const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(dt.getTime())) {
+    return typeof isoOrDate === 'string' ? isoOrDate.replace('T', ' ').slice(0, 16) : '';
+  }
+  const d = dt.getDate();
+  const monthShort = THAI_MONTHS_SHORT[dt.getMonth()] || String(dt.getMonth() + 1);
+  const beYear = dt.getFullYear() + 543;
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return `${d} ${monthShort} ${beYear} · ${hh}:${mm} น.`;
+}
+
 export function getStatusLabel(status: BookingStatus): string {
   switch (status) {
     case 'pending':
@@ -1025,21 +1039,41 @@ export function formatFriendlyError(
       : 'พื้นที่จัดเก็บในเบราว์เซอร์เต็ม กรุณาสำรองข้อมูล (Export JSON) แล้วลบออเดอร์เก่าที่จบงานแล้วในหน้าแอดมิน';
   }
   let msg = raw;
+  let opType = '';
+  let pathCol = '';
   if (raw.startsWith('{') && raw.includes('"error"')) {
     try {
-      const parsed = JSON.parse(raw) as { error?: string };
+      const parsed = JSON.parse(raw) as {
+        error?: string;
+        operationType?: string;
+        path?: string | null;
+      };
       if (parsed.error) msg = parsed.error;
+      if (parsed.operationType) opType = String(parsed.operationType);
+      if (parsed.path) pathCol = String(parsed.path).split('/')[0] || '';
     } catch {
       // Fall through to raw string
     }
   }
+  // Never leak any email address in customer-visible error toasts
+  msg = msg.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email]');
   const lower = msg.toLowerCase();
   if (
     lower.includes('missing or insufficient permissions') ||
     lower.includes('permission-denied') ||
     lower.includes('permission_denied')
   ) {
-    return 'ไม่สามารถบันทึกหรือเข้าถึงข้อมูลได้ในขณะนี้ (Permission Denied) — กรุณารีเฟรชหน้าเว็บแล้วลองใหม่อีกครั้ง หรือหากเป็นหน้าจอง กล้องรุ่นนี้อาจถูกปิดรับคิวชั่วคราว';
+    if (pathCol === 'condition_submissions') {
+      return 'ไม่พบรหัสตั๋วนี้ในระบบ กรุณากรอกรหัสตั๋วให้ถูกต้อง (เช่น BK_...) แล้วลองใหม่อีกครั้งนะคะ';
+    }
+    if (pathCol === 'promos') {
+      return 'ไม่สามารถตรวจสอบโค้ดส่วนลดได้ในขณะนี้ กรุณาลองใหม่อีกครั้งนะคะ';
+    }
+    if (pathCol === 'loyalty_passes') {
+      return 'ไม่สามารถตรวจสอบแต้มสะสมได้ในขณะนี้ กรุณาตรวจสอบเบอร์โทรแล้วลองใหม่อีกครั้งนะคะ';
+    }
+    const diagCode = opType || pathCol ? ` [${[opType, pathCol].filter(Boolean).join('/')}]` : '';
+    return `ไม่สามารถบันทึกหรือเข้าถึงข้อมูลได้ในขณะนี้${diagCode} — กรุณารีเฟรชหน้าเว็บแล้วลองใหม่อีกครั้ง หากยังไม่ได้กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ`;
   }
   return msg;
 }
