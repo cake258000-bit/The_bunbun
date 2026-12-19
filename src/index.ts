@@ -120,6 +120,13 @@ class BunnyCammyPOSApp {
     });
   }
 
+  private scheduleBackgroundRender(): void {
+    if (!this.adminCtrl.isAdminConsoleActive() && this.customerCtrl.shouldDeferBackgroundRender()) {
+      return;
+    }
+    this.scheduleRender();
+  }
+
   private startLivePublicSubscriptions(): void {
     this.disposeLiveSubscriptions();
 
@@ -127,7 +134,7 @@ class BunnyCammyPOSApp {
       (res) => {
         this.cameras = res.cameras;
         this.camerasSeeded = res.seeded;
-        this.scheduleRender();
+        this.scheduleBackgroundRender();
       },
       (err) => {
         showToast(formatFriendlyError(err, 'ซิงก์ข้อมูลกล้องเรียลไทม์ไม่สำเร็จ'), 'warning');
@@ -140,7 +147,7 @@ class BunnyCammyPOSApp {
         if (isAdminSessionUnlocked()) {
           this.adminSlots = rawSlots;
         }
-        this.scheduleRender();
+        this.scheduleBackgroundRender();
       },
       (err) => {
         showToast(formatFriendlyError(err, 'ซิงก์ตารางคิวเรียลไทม์ไม่สำเร็จ'), 'warning');
@@ -150,7 +157,7 @@ class BunnyCammyPOSApp {
     const unsubSettings = subscribePublicSettings(
       (settings) => {
         this.settings = settings;
-        this.scheduleRender();
+        this.scheduleBackgroundRender();
       },
       (err) => {
         showToast(formatFriendlyError(err, 'ซิงก์ตั้งค่าร้านเรียลไทม์ไม่สำเร็จ'), 'warning');
@@ -247,7 +254,7 @@ class BunnyCammyPOSApp {
     }
 
     await Promise.all(tasks);
-    this.scheduleRender();
+    this.scheduleBackgroundRender();
   }
 
   private bindHiddenAdminShortcut() {
@@ -307,6 +314,7 @@ class BunnyCammyPOSApp {
         this.root.innerHTML = this.adminCtrl.renderAdminConsole();
         this.adminCtrl.bindEvents(this.root);
       } else {
+        this.customerCtrl.syncActiveFormState(this.root);
         this.root.innerHTML =
           this.customerCtrl.render() + this.adminCtrl.renderGateModal();
         this.customerCtrl.bindEvents(this.root);

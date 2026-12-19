@@ -135,6 +135,7 @@ export class CustomerController {
   private selfieWithIdImage = '';
   private paymentSlipImage = '';
   private isSubmitting = false;
+  private isUploadingDocCount = 0;
   private step2SubmitError = '';
 
   // Hidden 5-click staff gate trigger
@@ -151,6 +152,16 @@ export class CustomerController {
     private onRefreshAvailability?: () => Promise<void>,
     private onOptimisticSlotAdded?: (slot: PublicAvailabilitySlot) => void,
   ) {}
+
+  syncActiveFormState(root: HTMLElement): void {
+    if (this.bookingStep === 2) {
+      this.syncStep3FormFields(root);
+    }
+  }
+
+  shouldDeferBackgroundRender(): boolean {
+    return this.isSubmitting || this.isUploadingDocCount > 0;
+  }
 
   dispose(): void {
     this.stopReceiptUnitPhotosSubscription();
@@ -1391,7 +1402,7 @@ export class CustomerController {
 
     // Step 2 (Consolidated): Customer Info + 3 Docs + Scan-to-Pay QR + Inline Summary + Final Ticket Submit
     return `
-      <form id="customer-booking-form" class="space-y-6">
+      <form id="customer-booking-form" novalidate class="space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#F2DCE4] pb-4">
           <div class="flex items-center gap-3">
             ${
@@ -3459,6 +3470,12 @@ export class CustomerController {
 
   private async submitFinalBookingOrder(settings: StorePublicSettings, triggerBtn?: HTMLButtonElement | null): Promise<void> {
     if (this.isSubmitting) return;
+    if (this.isUploadingDocCount > 0) {
+      const waitMsg = 'กรุณารอสักครู่ ระบบกำลังย่อขนาดรูปเอกสารให้เสร็จก่อนกดยืนยันค่ะ';
+      this.step2SubmitError = waitMsg;
+      showToast(waitMsg, 'warning');
+      return;
+    }
     if (!this.validateBookingInputs(settings)) {
       this.bookingStep = 2;
       this.onStateChange();
@@ -3576,12 +3593,14 @@ export class CustomerController {
       const friendly = formatFriendlyError(err, 'ส่งคำสั่งจองไม่สำเร็จ');
       this.step2SubmitError = friendly;
       showToast(friendly, 'error');
-      requestAnimationFrame(() => {
-        document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
     } finally {
       this.isSubmitting = false;
       this.onStateChange();
+      if (this.step2SubmitError) {
+        requestAnimationFrame(() => {
+          document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      }
     }
   }
 
@@ -4402,32 +4421,36 @@ export class CustomerController {
     // Step 2 customer inputs preservation & direct final submit
     const formEl = root.querySelector('#customer-booking-form') as HTMLFormElement | null;
     if (formEl) {
-      formEl.querySelector<HTMLInputElement>('[name="customerName"]')?.addEventListener('input', (e) => {
-        this.customerName = (e.currentTarget as HTMLInputElement).value;
-        this.refreshStep2ChecklistDom(root);
+      const bindSyncedText = (selector: string, setter: (val: string) => void) => {
+        const el = formEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+        if (!el) return;
+        const handler = () => {
+          setter(el.value);
+          this.refreshStep2ChecklistDom(root);
+        };
+        el.addEventListener('input', handler);
+        el.addEventListener('change', handler);
+      };
+      bindSyncedText('[name="customerName"]', (val) => {
+        this.customerName = val;
       });
-      formEl.querySelector<HTMLInputElement>('[name="phone"]')?.addEventListener('input', (e) => {
-        this.phone = (e.currentTarget as HTMLInputElement).value;
-        this.refreshStep2ChecklistDom(root);
+      bindSyncedText('[name="phone"]', (val) => {
+        this.phone = val;
       });
-      formEl.querySelector<HTMLInputElement>('[name="guardianPhone"]')?.addEventListener('input', (e) => {
-        this.guardianPhone = (e.currentTarget as HTMLInputElement).value;
-        this.refreshStep2ChecklistDom(root);
+      bindSyncedText('[name="guardianPhone"]', (val) => {
+        this.guardianPhone = val;
       });
-      formEl.querySelector<HTMLTextAreaElement>('[name="customerAddress"]')?.addEventListener('input', (e) => {
-        this.customerAddress = (e.currentTarget as HTMLTextAreaElement).value;
-        this.refreshStep2ChecklistDom(root);
+      bindSyncedText('[name="customerAddress"]', (val) => {
+        this.customerAddress = val;
       });
       formEl.querySelector<HTMLSelectElement>('[name="socialPlatform"]')?.addEventListener('change', (e) => {
         this.socialPlatform = (e.currentTarget as HTMLSelectElement).value as SocialPlatform;
       });
-      formEl.querySelector<HTMLInputElement>('[name="socialHandle"]')?.addEventListener('input', (e) => {
-        this.socialHandle = (e.currentTarget as HTMLInputElement).value;
-        this.refreshStep2ChecklistDom(root);
+      bindSyncedText('[name="socialHandle"]', (val) => {
+        this.socialHandle = val;
       });
-      formEl.querySelector<HTMLInputElement>('[name="facebookHandle"]')?.addEventListener('input', (e) => {
-        this.facebookHandle = (e.currentTarget as HTMLInputElement).value;
-        this.refreshStep2ChecklistDom(root);
+      bindSyncedText('[name="facebookHandle"]', (val) => {
+        this.facebookHandle = val;
       });
       formEl.querySelector<HTMLInputElement>('[name="damageLiabilityAccepted"]')?.addEventListener('change', (e) => {
         this.syncStep3FormFields(root);
@@ -4482,18 +4505,30 @@ export class CustomerController {
         const docKey = input.dataset.uploadDoc as 'idCard' | 'selfie' | 'slip';
         const cardLabel = input.closest('label');
         const statusHost = cardLabel?.querySelector('div, span:last-child');
+        const prevText = statusHost?.textContent ?? null;
         if (cardLabel) cardLabel.classList.add('opacity-70');
         if (statusHost) statusHost.textContent = 'กำลังย่อขนาดรูป...';
+        this.isUploadingDocCount += 1;
         try {
           const compressed = await compressImageToDataUrl(file);
+          if (!compressed || compressed.length < 20 || !compressed.startsWith('data:image/')) {
+            throw new Error('ไฟล์รูปไม่สมบูรณ์ กรุณาเลือกไฟล์ JPG หรือ PNG ใหม่อีกครั้งค่ะ');
+          }
           if (docKey === 'idCard') this.idCardImage = compressed;
           if (docKey === 'selfie') this.selfieWithIdImage = compressed;
           if (docKey === 'slip') this.paymentSlipImage = compressed;
+          this.step2SubmitError = '';
           showToast('แนบรูปสำเร็จ', 'success');
-          this.onStateChange();
         } catch (err) {
           if (cardLabel) cardLabel.classList.remove('opacity-70');
-          showToast(formatFriendlyError(err, 'อัปโหลดรูปไม่สำเร็จ'), 'error');
+          if (statusHost && prevText !== null) statusHost.textContent = prevText;
+          const msg = formatFriendlyError(err, 'อัปโหลดรูปไม่สำเร็จ กรุณาลองเลือกไฟล์ JPG หรือ PNG');
+          this.step2SubmitError = msg;
+          showToast(msg, 'error');
+        } finally {
+          this.isUploadingDocCount = Math.max(0, this.isUploadingDocCount - 1);
+          input.value = '';
+          this.onStateChange();
         }
       });
     });

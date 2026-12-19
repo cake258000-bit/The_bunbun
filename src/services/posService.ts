@@ -1435,21 +1435,26 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     let promoDiscount = 0;
     let appliedPromoCode = '';
     if (input.promoCode && input.promoCode.trim()) {
-      const promoCheck = await validatePromoCodePublic(input.promoCode);
-      if (promoCheck.valid) {
-        const rem = Math.max(0, rentalSubtotal - freeSixthDiscount - pointsDiscount);
-        promoDiscount = computePromoDiscount(
-          {
-            id: `promo_${promoCheck.code.toLowerCase()}`,
-            code: promoCheck.code,
-            discountType: promoCheck.discountType,
-            discountAmount: promoCheck.discountAmount,
-            label: promoCheck.label,
-            isActive: true,
-          },
-          rem,
-        );
-        appliedPromoCode = promoCheck.code;
+      try {
+        const promoCheck = await validatePromoCodePublic(input.promoCode);
+        if (promoCheck.valid) {
+          const rem = Math.max(0, rentalSubtotal - freeSixthDiscount - pointsDiscount);
+          promoDiscount = computePromoDiscount(
+            {
+              id: `promo_${promoCheck.code.toLowerCase()}`,
+              code: promoCheck.code,
+              discountType: promoCheck.discountType,
+              discountAmount: promoCheck.discountAmount,
+              label: promoCheck.label,
+              isActive: true,
+            },
+            rem,
+          );
+          appliedPromoCode = promoCheck.code;
+        }
+      } catch {
+        promoDiscount = 0;
+        appliedPromoCode = '';
       }
     }
 
@@ -1457,11 +1462,15 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const depositAmount = Math.max(0, Number(cam.depositAmount ?? settings.bookingDepositAmount ?? 100) || 0);
     const totalPrice = Math.max(0, rentalSubtotal - totalDiscount) + depositAmount;
 
-    const cleanIdCard = clampStr(input.idCardImage, BLUEPRINT_LIMITS.imageDataMax);
-    const cleanSelfie = clampStr(input.selfieWithIdImage, BLUEPRINT_LIMITS.imageDataMax);
-    const cleanSlip = clampStr(input.paymentSlipImage, BLUEPRINT_LIMITS.imageDataMax);
-    if (cleanIdCard.length < 20 || cleanSelfie.length < 20 || cleanSlip.length < 20) {
-      throw new Error('ไฟล์รูปภาพเอกสารหรือสลิปไม่สมบูรณ์ กรุณาเลือกรูปใหม่อีกครั้งค่ะ');
+    const cleanIdCard = String(input.idCardImage || '').trim();
+    const cleanSelfie = String(input.selfieWithIdImage || '').trim();
+    const cleanSlip = String(input.paymentSlipImage || '').trim();
+    const isValidDocImg = (img: string) =>
+      img.length >= 20 &&
+      img.length <= BLUEPRINT_LIMITS.imageDataMax &&
+      isValidImageSource(img);
+    if (!isValidDocImg(cleanIdCard) || !isValidDocImg(cleanSelfie) || !isValidDocImg(cleanSlip)) {
+      throw new Error('ไฟล์รูปภาพเอกสารหรือสลิปมีขนาดใหญ่เกินไปหรือไม่สมบูรณ์ กรุณาเลือกรูป JPG/PNG ใหม่อีกครั้งค่ะ');
     }
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1479,18 +1488,28 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       clampStr(cam.id || '', BLUEPRINT_LIMITS.nameMax) ||
       'Camera';
 
+    const safeSocialHandle = clampStr(input.socialHandle, BLUEPRINT_LIMITS.socialHandleMax);
+    const safeFacebookHandle = clampStr(input.facebookHandle, BLUEPRINT_LIMITS.socialHandleMax);
+    const safeCustomerName = clampStr(input.customerName, BLUEPRINT_LIMITS.nameMax);
+    const safePointsRedeemed = Number.isFinite(maxUsablePts)
+      ? Math.max(0, Math.min(1000, Math.round(maxUsablePts)))
+      : 0;
+    const safePointsEarned = Number.isFinite(pointsEarned)
+      ? Math.max(0, Math.min(100000, Math.round(pointsEarned)))
+      : 0;
+
     const firestoreBookingDoc = stripUndefined({
       id: bookingId,
       customerUid,
       customerEmail: '',
-      customerName: clampStr(input.customerName, BLUEPRINT_LIMITS.nameMax),
+      customerName: safeCustomerName,
       phone: cleanPhone,
       phoneHash,
       customerAddress: clampStr(input.customerAddress || '', BLUEPRINT_LIMITS.customerAddressMax),
       guardianPhone: cleanGuardian,
       socialPlatform: 'IG' as const,
-      socialHandle: clampStr(input.socialHandle, BLUEPRINT_LIMITS.socialHandleMax),
-      facebookHandle: clampStr(input.facebookHandle, BLUEPRINT_LIMITS.socialHandleMax),
+      socialHandle: safeSocialHandle,
+      facebookHandle: safeFacebookHandle,
       lineContacted: Boolean(input.lineContacted),
       cameraId: cam.id,
       cameraName: safeCamName,
@@ -1498,25 +1517,25 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       dateKey: input.dateKey,
       startIso: dt.startIso,
       endIso: dt.endIso,
-      durationCount,
-      extraBatteries,
+      durationCount: Math.max(1, Math.min(BLUEPRINT_LIMITS.durationMax, Math.round(durationCount))),
+      extraBatteries: Math.max(0, Math.min(BLUEPRINT_LIMITS.extraBatteriesMax, Math.round(extraBatteries))),
       rentReflex,
-      reflexFee: Number.isFinite(reflexFee) ? reflexFee : 0,
+      reflexFee: Number.isFinite(reflexFee) ? Math.max(0, reflexFee) : 0,
       freeKeychainGift,
-      pointsRedeemed: Number.isFinite(maxUsablePts) ? maxUsablePts : 0,
-      promoCode: appliedPromoCode || undefined,
+      pointsRedeemed: safePointsRedeemed,
+      promoCode: appliedPromoCode ? clampStr(appliedPromoCode, BLUEPRINT_LIMITS.promoCodeMax) : undefined,
       usedFreeSixth: Boolean(canUseFreeSixth),
       handoffMethod: input.handoffMethod,
-      shippingFee: Number.isFinite(shippingFee) ? shippingFee : 0,
+      shippingFee: Number.isFinite(shippingFee) ? Math.max(0, shippingFee) : 0,
       deliveryStatus: 'preparing' as const,
       rulesAccepted: true,
       damageLiabilityAccepted: true,
       socialVerifiedAccepted: true,
       pdpaConsentAccepted: true,
-      subtotal: Number.isFinite(rentalSubtotal) ? rentalSubtotal : 0,
-      discountAmount: Number.isFinite(totalDiscount) ? totalDiscount : 0,
-      totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
-      depositAmount: Number.isFinite(depositAmount) ? depositAmount : 0,
+      subtotal: Number.isFinite(rentalSubtotal) ? Math.max(0, rentalSubtotal) : 0,
+      discountAmount: Number.isFinite(totalDiscount) ? Math.max(0, totalDiscount) : 0,
+      totalPrice: Number.isFinite(totalPrice) ? Math.max(0, totalPrice) : 0,
+      depositAmount: Number.isFinite(depositAmount) ? Math.max(0, depositAmount) : 0,
       depositIncludedInTotal: true,
       depositPaid: false,
       depositStatus: 'pending_verify' as const,
@@ -1525,7 +1544,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       paymentSlipImage: cleanSlip,
       receiptToken,
       status: 'pending' as const,
-      pointsEarned: Number.isFinite(pointsEarned) ? pointsEarned : 0,
+      pointsEarned: safePointsEarned,
       pointsAwarded: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1562,12 +1581,15 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
           if (freshCamData.isActive !== true) {
             throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ`);
           }
-          if (maxUsablePts > 0 || canUseFreeSixth) {
+          if (safePointsRedeemed > 0 || canUseFreeSixth) {
             const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
             const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
-            if (!lpData || (lpData.points ?? 0) < maxUsablePts || (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired)) {
+            if (!lpData || (lpData.points ?? 0) < safePointsRedeemed || (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired)) {
               throw new Error('แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ');
             }
+          }
+          if (safeCustomerName.length < 1 || cleanPhone.length < 8 || cleanGuardian.length < 8 || safeSocialHandle.length < 1 || safeFacebookHandle.length < 1) {
+            throw new Error('ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ');
           }
         } catch (diagErr) {
           if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
