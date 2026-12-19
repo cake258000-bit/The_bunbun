@@ -52,6 +52,7 @@ import {
   type HandoffMethod,
   type LocalStorageUsageStats,
   type LoyaltyPass,
+  type MemberKycRecord,
   type MemberProfile,
   type MemberTier,
   type PromoCode,
@@ -81,6 +82,7 @@ import {
   getLocalStorageUsageStats,
   readAdminSecurityDb,
   readCamerasDb,
+  readMemberKycDb,
   readMembersDb,
   readOrdersDb,
   readPromosDb,
@@ -91,6 +93,7 @@ import {
   sanitizeStoreMapUrl,
   writeAdminSecurityDb,
   writeCamerasDb,
+  writeMemberKycDb,
   writeMembersDb,
   writeOrdersDb,
   writePromosDb,
@@ -528,11 +531,19 @@ function canvasToJpegDataUrlAsync(
   });
 }
 
-function loadImageElement(file: File): Promise<HTMLImageElement> {
+function loadImageElement(file: File, timeoutMs = 12000): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('ใช้เวลาอ่านไฟล์รูปนานเกินไป กรุณาเลือกไฟล์ JPG หรือ PNG ขนาดเล็กลงค่ะ'));
+    }, timeoutMs);
     const cleanup = () => {
+      clearTimeout(timer);
       try {
         URL.revokeObjectURL(objectUrl);
       } catch {
@@ -540,10 +551,14 @@ function loadImageElement(file: File): Promise<HTMLImageElement> {
       }
     };
     img.onerror = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาเลือกไฟล์ JPG หรือ PNG'));
     };
     img.onload = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(img);
     };
@@ -597,7 +612,7 @@ export async function compressImageToDataUrl(
     let dim = maxDim;
     let q = quality;
 
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
       let width = srcWidth;
       let height = srcHeight;
       if (width > dim || height > dim) {
@@ -633,11 +648,17 @@ export async function compressImageToDataUrl(
       }
 
       const out = await canvasToJpegDataUrlAsync(canvas, q);
-      if (out.length <= maxDataUrlLen || attempt === 2) {
+      if (out.length <= maxDataUrlLen) {
         return out;
       }
-      dim = Math.max(220, Math.round(dim * 0.72));
-      q = Math.max(0.24, q - 0.1);
+      if (attempt === 5) {
+        if (out.length <= BLUEPRINT_LIMITS.imageDataMax) {
+          return out;
+        }
+        throw new Error('ไฟล์รูปภาพมีขนาดใหญ่เกินไป กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+      }
+      dim = Math.max(180, Math.round(dim * 0.72));
+      q = Math.max(0.2, q - 0.08);
     }
 
     throw new Error('ไม่สามารถย่อขนาดรูปภาพได้');
@@ -1024,6 +1045,7 @@ export async function lookupLoyaltyPublicByPhone(rawPhone: string): Promise<Publ
       stamps: 0,
       totalOrders: 0,
       tier: 'Bunny Member',
+      kycVerified: false,
     };
   }
   if (db) {
@@ -1037,6 +1059,7 @@ export async function lookupLoyaltyPublicByPhone(rawPhone: string): Promise<Publ
           stamps: 0,
           totalOrders: 0,
           tier: 'Bunny Member',
+          kycVerified: false,
         };
       }
       const found = snap.data() as LoyaltyPass;
@@ -1046,6 +1069,7 @@ export async function lookupLoyaltyPublicByPhone(rawPhone: string): Promise<Publ
         stamps: Math.max(0, found.stamps || 0),
         totalOrders: Math.max(0, found.totalOrders || 0),
         tier: found.tier || 'Bunny Member',
+        kycVerified: Boolean(found.kycVerified),
       };
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, `loyalty_passes/${phoneHash}`);
@@ -1053,13 +1077,17 @@ export async function lookupLoyaltyPublicByPhone(rawPhone: string): Promise<Publ
   }
   const members = readMembersDb();
   const found = members.find((m) => normalizeThaiPhone(m.phone || '') === cleanPhone);
+  const kycMap = readMemberKycDb();
+  const phoneHash = await sha256Hex(cleanPhone);
+  const hasLocalKyc = Boolean(kycMap[phoneHash]?.idCardImage && kycMap[phoneHash]?.selfieWithIdImage);
   if (!found) {
     return {
-      found: false,
+      found: hasLocalKyc,
       points: 0,
       stamps: 0,
       totalOrders: 0,
       tier: 'Bunny Member',
+      kycVerified: hasLocalKyc,
     };
   }
   return {
@@ -1068,6 +1096,7 @@ export async function lookupLoyaltyPublicByPhone(rawPhone: string): Promise<Publ
     stamps: Math.max(0, found.stamps || 0),
     totalOrders: Math.max(0, found.totalOrders || 0),
     tier: found.tier || 'Bunny Member',
+    kycVerified: Boolean(found.kycVerified || hasLocalKyc),
   };
 }
 
@@ -1299,6 +1328,7 @@ export interface CreateBookingInput {
   pdpaConsentAccepted: boolean;
   idCardImage: string;
   selfieWithIdImage: string;
+  reuseSavedKyc?: boolean;
   paymentSlipImage: string;
 }
 
@@ -1323,7 +1353,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   if (!input.damageLiabilityAccepted || !input.rulesAccepted || !input.pdpaConsentAccepted || !input.socialVerifiedAccepted) {
     throw new Error('กรุณายอมรับเงื่อนไขการเช่า ความรับผิดชอบความเสียหาย และนโยบาย PDPA ให้ครบถ้วน');
   }
-  if (!isValidImageSource(input.idCardImage) || !isValidImageSource(input.selfieWithIdImage) || !isValidImageSource(input.paymentSlipImage)) {
+  if (!isValidImageSource(input.paymentSlipImage)) {
+    throw new Error('กรุณาอัปโหลดสลิปโอนเงินให้เรียบร้อย');
+  }
+  const hasBothKycUploads = isValidImageSource(input.idCardImage) && isValidImageSource(input.selfieWithIdImage);
+  if (!input.reuseSavedKyc && !hasBothKycUploads) {
     throw new Error('กรุณาอัปโหลดรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป');
   }
 
@@ -1395,7 +1429,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const settings = await fetchStoreSettingsOnce();
 
     let loyaltyPass: LoyaltyPass | null = null;
-    if ((input.pointsToRedeem || 0) > 0 || input.useFreeSixth) {
+    if ((input.pointsToRedeem || 0) > 0 || input.useFreeSixth || input.reuseSavedKyc) {
       try {
         const lpSnap = await getDoc(doc(db, 'loyalty_passes', phoneHash));
         if (lpSnap.exists()) {
@@ -1405,6 +1439,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
         handleFirestoreError(err, OperationType.GET, `loyalty_passes/${phoneHash}`);
       }
     }
+    const canReuseSavedKyc = Boolean(input.reuseSavedKyc && loyaltyPass?.kycVerified === true);
 
     const baseRentalPrice = Math.max(0, Number(computeCameraRentalPrice(cam, input.rentalType, durationCount)) || 0);
     const batteryFee = extraBatteries * 50;
@@ -1462,16 +1497,20 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const depositAmount = Math.max(0, Number(cam.depositAmount ?? settings.bookingDepositAmount ?? 100) || 0);
     const totalPrice = Math.max(0, rentalSubtotal - totalDiscount) + depositAmount;
 
-    const cleanIdCard = String(input.idCardImage || '').trim();
-    const cleanSelfie = String(input.selfieWithIdImage || '').trim();
+    const cleanIdCard = canReuseSavedKyc && !hasBothKycUploads ? '' : String(input.idCardImage || '').trim();
+    const cleanSelfie = canReuseSavedKyc && !hasBothKycUploads ? '' : String(input.selfieWithIdImage || '').trim();
     const cleanSlip = String(input.paymentSlipImage || '').trim();
     const isValidDocImg = (img: string) =>
       img.length >= 20 &&
       img.length <= BLUEPRINT_LIMITS.imageDataMax &&
       isValidImageSource(img);
-    if (!isValidDocImg(cleanIdCard) || !isValidDocImg(cleanSelfie) || !isValidDocImg(cleanSlip)) {
-      throw new Error('ไฟล์รูปภาพเอกสารหรือสลิปมีขนาดใหญ่เกินไปหรือไม่สมบูรณ์ กรุณาเลือกรูป JPG/PNG ใหม่อีกครั้งค่ะ');
+    if (!isValidDocImg(cleanSlip)) {
+      throw new Error('ไฟล์รูปภาพสลิปโอนเงินมีขนาดใหญ่เกินไปหรือไม่สมบูรณ์ กรุณาเลือกรูป JPG/PNG ใหม่อีกครั้งค่ะ');
     }
+    if (!canReuseSavedKyc && (!isValidDocImg(cleanIdCard) || !isValidDocImg(cleanSelfie))) {
+      throw new Error('ไม่พบประวัติยืนยันบัตรสำหรับเบอร์นี้ กรุณาอัปโหลดรูปบัตรประชาชนและรูปคู่บัตรค่ะ');
+    }
+    const kycReusedFlag = canReuseSavedKyc && !hasBothKycUploads;
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const slotId = `slot_${bookingId}`;
@@ -1541,6 +1580,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       depositStatus: 'pending_verify' as const,
       idCardImage: cleanIdCard,
       selfieWithIdImage: cleanSelfie,
+      kycReused: kycReusedFlag,
       paymentSlipImage: cleanSlip,
       receiptToken,
       status: 'pending' as const,
@@ -1571,6 +1611,12 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       await batch.commit();
     } catch (err) {
       const rawMsg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+      if (rawMsg.includes('resource-exhausted') || rawMsg.includes('quota')) {
+        throw new Error('ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ');
+      }
+      if (rawMsg.includes('exceeds the maximum allowed size') || rawMsg.includes('too large') || rawMsg.includes('invalid-argument')) {
+        throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปทั้ง 3 ใบแล้วแนบใหม่อีกครั้งค่ะ');
+      }
       if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
         try {
           const freshCam = await getDoc(doc(db, 'cameras', cam.id));
@@ -1581,15 +1627,25 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
           if (freshCamData.isActive !== true) {
             throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ`);
           }
-          if (safePointsRedeemed > 0 || canUseFreeSixth) {
+          if (safePointsRedeemed > 0 || canUseFreeSixth || kycReusedFlag) {
             const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
             const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
-            if (!lpData || (lpData.points ?? 0) < safePointsRedeemed || (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired)) {
+            if (kycReusedFlag && (!lpData || lpData.kycVerified !== true)) {
+              throw new Error('ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ');
+            }
+            if (
+              (safePointsRedeemed > 0 || canUseFreeSixth) &&
+              (!lpData || (lpData.points ?? 0) < safePointsRedeemed || (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired))
+            ) {
               throw new Error('แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ');
             }
           }
           if (safeCustomerName.length < 1 || cleanPhone.length < 8 || cleanGuardian.length < 8 || safeSocialHandle.length < 1 || safeFacebookHandle.length < 1) {
             throw new Error('ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ');
+          }
+          const totalDocChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
+          if (totalDocChars > 900000) {
+            throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
           }
         } catch (diagErr) {
           if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
@@ -1730,8 +1786,9 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     depositIncludedInTotal: true,
     depositPaid: false,
     depositStatus: 'pending_verify',
-    idCardImage: input.idCardImage,
-    selfieWithIdImage: input.selfieWithIdImage,
+    idCardImage: input.reuseSavedKyc && !hasBothKycUploads ? '' : input.idCardImage,
+    selfieWithIdImage: input.reuseSavedKyc && !hasBothKycUploads ? '' : input.selfieWithIdImage,
+    kycReused: Boolean(input.reuseSavedKyc && !hasBothKycUploads),
     paymentSlipImage: input.paymentSlipImage,
     status: 'pending',
     pointsEarned,
@@ -2062,6 +2119,20 @@ async function syncMemberAndPassCloud(member: MemberProfile): Promise<void> {
   if (!db) return;
   const cleanPhone = normalizeThaiPhone(member.phone || '');
   const phoneHash = member.phoneHash || (cleanPhone.length >= BLUEPRINT_LIMITS.phoneMin ? await sha256Hex(cleanPhone) : '');
+  let resolvedKycVerified = member.kycVerified;
+  if (resolvedKycVerified === undefined && phoneHash && /^[0-9a-f]{64}$/.test(phoneHash)) {
+    try {
+      const existingPassSnap = await getDoc(doc(db, 'loyalty_passes', phoneHash));
+      if (existingPassSnap.exists()) {
+        const passData = existingPassSnap.data() as Partial<LoyaltyPass>;
+        if (typeof passData.kycVerified === 'boolean') {
+          resolvedKycVerified = passData.kycVerified;
+        }
+      }
+    } catch {
+      // Leave undefined if lookup fails
+    }
+  }
   const memberDoc = stripUndefined({
     uid: sanitizeId(member.uid),
     displayName: clampStr(member.displayName || 'สมาชิก', BLUEPRINT_LIMITS.nameMax),
@@ -2074,6 +2145,8 @@ async function syncMemberAndPassCloud(member: MemberProfile): Promise<void> {
     totalOrders: Math.max(0, Math.round(member.totalOrders || 0)),
     totalSpent: Math.max(0, Number(member.totalSpent || 0)),
     tier: member.tier || 'Bunny Member',
+    kycVerified: resolvedKycVerified !== undefined ? Boolean(resolvedKycVerified) : undefined,
+    kycUpdatedAt: member.kycUpdatedAt ? clampStr(member.kycUpdatedAt, 40) : undefined,
     updatedAt: serverTimestamp(),
   });
 
@@ -2081,19 +2154,246 @@ async function syncMemberAndPassCloud(member: MemberProfile): Promise<void> {
     const batch = writeBatch(db);
     batch.set(doc(db, 'members', memberDoc.uid), memberDoc);
     if (phoneHash && /^[0-9a-f]{64}$/.test(phoneHash)) {
-      batch.set(doc(db, 'loyalty_passes', phoneHash), {
-        id: phoneHash,
-        points: memberDoc.points,
-        stamps: memberDoc.stamps,
-        totalOrders: memberDoc.totalOrders,
-        tier: memberDoc.tier,
-        claimedByUid: memberDoc.uid,
-        updatedAt: serverTimestamp(),
-      });
+      batch.set(
+        doc(db, 'loyalty_passes', phoneHash),
+        stripUndefined({
+          id: phoneHash,
+          points: memberDoc.points,
+          stamps: memberDoc.stamps,
+          totalOrders: memberDoc.totalOrders,
+          tier: memberDoc.tier,
+          claimedByUid: memberDoc.uid,
+          kycVerified: resolvedKycVerified !== undefined ? Boolean(resolvedKycVerified) : undefined,
+          updatedAt: serverTimestamp(),
+        }),
+      );
     }
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `members/${memberDoc.uid}`);
+  }
+}
+
+// ============================================================================
+// Admin-Only Returning Customer KYC Vault (ID Card + Selfie with ID)
+// ============================================================================
+
+export async function fetchMemberKycAdmin(phoneOrHash: string): Promise<MemberKycRecord | null> {
+  assertAdminUnlocked();
+  const raw = String(phoneOrHash || '').trim();
+  if (!raw) return null;
+  const phoneHash = /^[0-9a-f]{64}$/.test(raw) ? raw : await sha256Hex(normalizeThaiPhone(raw));
+  if (!/^[0-9a-f]{64}$/.test(phoneHash)) return null;
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, 'member_kyc', phoneHash));
+      if (!snap.exists()) return null;
+      const d = snap.data() as MemberKycRecord;
+      return { ...d, id: snap.id, updatedAt: tsToIso(d.updatedAt) };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `member_kyc/${phoneHash}`);
+    }
+  }
+  const map = readMemberKycDb();
+  return map[phoneHash] || null;
+}
+
+export async function saveMemberKycAdmin(input: {
+  phone: string;
+  customerName: string;
+  socialHandle?: string;
+  facebookHandle?: string;
+  idCardImage: string;
+  selfieWithIdImage: string;
+  memberUid?: string;
+}): Promise<{ phoneHash: string; verifiedAtIso: string; member: MemberProfile }> {
+  assertAdminUnlocked();
+  const cleanPhone = normalizeThaiPhone(input.phone);
+  if (cleanPhone.length < BLUEPRINT_LIMITS.phoneMin) {
+    throw new Error('กรุณากรอกเบอร์โทรลูกค้าให้ถูกต้อง (อย่างน้อย 8 หลัก)');
+  }
+  const idImg = String(input.idCardImage || '').trim();
+  const selfieImg = String(input.selfieWithIdImage || '').trim();
+  if (idImg.length < 20 || idImg.length > BLUEPRINT_LIMITS.imageDataMax || !isValidImageSource(idImg)) {
+    throw new Error('กรุณาแนบรูปบัตรประชาชนให้ถูกต้อง');
+  }
+  if (selfieImg.length < 20 || selfieImg.length > BLUEPRINT_LIMITS.imageDataMax || !isValidImageSource(selfieImg)) {
+    throw new Error('กรุณาแนบรูปคู่บัตรประชาชนให้ถูกต้อง');
+  }
+  const phoneHash = await sha256Hex(cleanPhone);
+  const nowIso = new Date().toISOString();
+  const safeName = clampStr(input.customerName || `ลูกค้า ${cleanPhone}`, BLUEPRINT_LIMITS.nameMax) || `ลูกค้า ${cleanPhone}`;
+  const safeSocial = clampStr(input.socialHandle || '', BLUEPRINT_LIMITS.socialHandleMax);
+  const safeFb = clampStr(input.facebookHandle || '', BLUEPRINT_LIMITS.socialHandleMax);
+
+  if (db) {
+    try {
+      let existingMember: MemberProfile | null = null;
+      if (input.memberUid) {
+        const mSnap = await getDoc(doc(db, 'members', input.memberUid));
+        if (mSnap.exists()) existingMember = { ...(mSnap.data() as MemberProfile), uid: mSnap.id };
+      }
+      if (!existingMember) {
+        const qSnap = await getDocs(query(collection(db, 'members'), where('phone', '==', cleanPhone), limit(1)));
+        if (!qSnap.empty) {
+          existingMember = { ...(qSnap.docs[0].data() as MemberProfile), uid: qSnap.docs[0].id };
+        }
+      }
+      const nextMember: MemberProfile = existingMember
+        ? {
+            ...existingMember,
+            displayName: safeName || existingMember.displayName,
+            phone: cleanPhone,
+            phoneHash,
+            socialHandle: safeSocial || existingMember.socialHandle,
+            kycVerified: true,
+            kycUpdatedAt: nowIso,
+            updatedAt: nowIso,
+          }
+        : {
+            uid: sanitizeId(`mem_${cleanPhone}`),
+            displayName: safeName,
+            email: '',
+            phone: cleanPhone,
+            phoneHash,
+            socialHandle: safeSocial || undefined,
+            points: 0,
+            stamps: 0,
+            totalOrders: 0,
+            totalSpent: 0,
+            tier: 'Bunny Member',
+            kycVerified: true,
+            kycUpdatedAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+      const kycDoc = stripUndefined({
+        id: phoneHash,
+        phoneHash,
+        customerName: safeName,
+        phone: cleanPhone,
+        socialHandle: safeSocial || undefined,
+        facebookHandle: safeFb || undefined,
+        idCardImage: idImg,
+        selfieWithIdImage: selfieImg,
+        verifiedAtIso: nowIso,
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'member_kyc', phoneHash), kycDoc);
+      await syncMemberAndPassCloud(nextMember);
+      return { phoneHash, verifiedAtIso: nowIso, member: nextMember };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `member_kyc/${phoneHash}`);
+    }
+  }
+
+  const kycMap = readMemberKycDb();
+  kycMap[phoneHash] = {
+    id: phoneHash,
+    phoneHash,
+    customerName: safeName,
+    phone: cleanPhone,
+    socialHandle: safeSocial || undefined,
+    facebookHandle: safeFb || undefined,
+    idCardImage: idImg,
+    selfieWithIdImage: selfieImg,
+    verifiedAtIso: nowIso,
+    updatedAt: nowIso,
+  };
+  writeMemberKycDb(kycMap);
+
+  const members = readMembersDb();
+  const idx = members.findIndex((m) => (input.memberUid && m.uid === input.memberUid) || normalizeThaiPhone(m.phone || '') === cleanPhone);
+  let nextMember: MemberProfile;
+  if (idx >= 0) {
+    nextMember = { ...members[idx], phone: cleanPhone, phoneHash, kycVerified: true, kycUpdatedAt: nowIso, updatedAt: nowIso };
+    members[idx] = nextMember;
+  } else {
+    nextMember = {
+      uid: sanitizeId(`mem_${cleanPhone}`),
+      displayName: safeName,
+      email: '',
+      phone: cleanPhone,
+      phoneHash,
+      socialHandle: safeSocial || undefined,
+      points: 0,
+      stamps: 0,
+      totalOrders: 0,
+      totalSpent: 0,
+      tier: 'Bunny Member',
+      kycVerified: true,
+      kycUpdatedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    members.unshift(nextMember);
+  }
+  writeMembersDb(members);
+  return { phoneHash, verifiedAtIso: nowIso, member: nextMember };
+}
+
+export async function saveOrderKycToArchiveAdmin(order: BookingOrder): Promise<{
+  phoneHash: string;
+  verifiedAtIso: string;
+  member: MemberProfile;
+}> {
+  return saveMemberKycAdmin({
+    phone: order.phone,
+    customerName: order.customerName,
+    socialHandle: order.socialHandle,
+    facebookHandle: order.facebookHandle,
+    idCardImage: order.idCardImage,
+    selfieWithIdImage: order.selfieWithIdImage,
+  });
+}
+
+export async function deleteMemberKycAdmin(phoneOrHash: string, memberUid?: string): Promise<void> {
+  assertAdminUnlocked();
+  const raw = String(phoneOrHash || '').trim();
+  const phoneHash = /^[0-9a-f]{64}$/.test(raw) ? raw : await sha256Hex(normalizeThaiPhone(raw));
+  if (!/^[0-9a-f]{64}$/.test(phoneHash)) {
+    throw new Error('ไม่พบรหัสยืนยันตัวตนของลูกค้า');
+  }
+  if (db) {
+    try {
+      await deleteDoc(doc(db, 'member_kyc', phoneHash));
+      let mDoc: MemberProfile | null = null;
+      if (memberUid) {
+        const snap = await getDoc(doc(db, 'members', memberUid));
+        if (snap.exists()) mDoc = { ...(snap.data() as MemberProfile), uid: snap.id };
+      }
+      if (!mDoc) {
+        const qSnap = await getDocs(query(collection(db, 'members'), where('phoneHash', '==', phoneHash), limit(1)));
+        if (!qSnap.empty) {
+          mDoc = { ...(qSnap.docs[0].data() as MemberProfile), uid: qSnap.docs[0].id };
+        }
+      }
+      if (mDoc) {
+        await syncMemberAndPassCloud({ ...mDoc, kycVerified: false, kycUpdatedAt: '' });
+      } else {
+        const lpSnap = await getDoc(doc(db, 'loyalty_passes', phoneHash));
+        if (lpSnap.exists()) {
+          const lp = lpSnap.data() as LoyaltyPass;
+          await setDoc(doc(db, 'loyalty_passes', phoneHash), {
+            ...lp,
+            id: phoneHash,
+            kycVerified: false,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      return;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `member_kyc/${phoneHash}`);
+    }
+  }
+  const map = readMemberKycDb();
+  delete map[phoneHash];
+  writeMemberKycDb(map);
+  const members = readMembersDb();
+  const idx = members.findIndex((m) => (memberUid && m.uid === memberUid) || m.phoneHash === phoneHash);
+  if (idx >= 0) {
+    members[idx] = { ...members[idx], kycVerified: false, kycUpdatedAt: '', updatedAt: new Date().toISOString() };
+    writeMembersDb(members);
   }
 }
 
@@ -3115,6 +3415,20 @@ export async function updateBookingStatusAdmin(
 
       batch.update(doc(db, 'bookings', orderId), orderUpdate);
       await batch.commit();
+
+      // Auto-archive verified ID card & selfie so returning customers only need to attach payment slip next time
+      if (
+        (nextStatus === 'confirmed' || nextStatus === 'active' || nextStatus === 'returned') &&
+        order.idCardImage?.length >= 20 &&
+        order.selfieWithIdImage?.length >= 20 &&
+        normalizeThaiPhone(order.phone || '').length >= BLUEPRINT_LIMITS.phoneMin
+      ) {
+        try {
+          await saveOrderKycToArchiveAdmin(order);
+        } catch {
+          // Non-blocking: order status update already committed
+        }
+      }
       return;
     } catch (err) {
       if (err instanceof Error && err.message.includes('ไม่พบออเดอร์')) throw err;
@@ -3209,6 +3523,18 @@ export async function completeInspectionRefundAndDeleteAdmin(orderId: string): P
       const order = snap.data() as BookingOrder;
       if (order.status !== 'returned') {
         await updateBookingStatusAdmin(orderId, 'returned', 'เช็กกล้องเรียบร้อย · คืนมัดจำ ฿100 และจบงานแล้ว');
+      }
+      // Always preserve returning customer's ID card & selfie in Admin-only archive before deleting order
+      if (
+        order.idCardImage?.length >= 20 &&
+        order.selfieWithIdImage?.length >= 20 &&
+        normalizeThaiPhone(order.phone || '').length >= BLUEPRINT_LIMITS.phoneMin
+      ) {
+        try {
+          await saveOrderKycToArchiveAdmin(order);
+        } catch {
+          // Non-blocking if archive already saved or phone invalid
+        }
       }
       const [slotsSnap, condSnap] = await Promise.all([
         getDocs(query(collection(db, 'availability'), where('bookingId', '==', orderId), limit(10))),

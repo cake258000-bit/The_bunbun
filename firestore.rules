@@ -177,7 +177,7 @@ service cloud.firestore {
             'subtotal', 'discountAmount', 'totalPrice', 'depositAmount',
             'depositIncludedInTotal', 'depositPaid', 'depositStatus', 'depositPaidAt', 'depositRefundedAt',
             'pickupPhotoUrl', 'pickupPhotoAt', 'returnPhotoUrl', 'returnPhotoAt',
-            'idCardImage', 'selfieWithIdImage', 'paymentSlipImage', 'receiptToken',
+            'idCardImage', 'selfieWithIdImage', 'kycReused', 'paymentSlipImage', 'receiptToken',
             'status', 'pointsEarned', 'pointsAwarded', 'adminNote', 'createdAt', 'updatedAt'
           ])
           && isValidId(data.id) && isValidId(data.cameraId)
@@ -221,6 +221,7 @@ service cloud.firestore {
           && (!('depositStatus' in data) || data.depositStatus in ['pending_verify', 'paid_held', 'refunded'])
           && data.idCardImage is string && data.idCardImage.size() <= 350000
           && data.selfieWithIdImage is string && data.selfieWithIdImage.size() <= 350000
+          && (!('kycReused' in data) || data.kycReused is bool)
           && data.paymentSlipImage is string && data.paymentSlipImage.size() <= 350000
           && data.status in ['pending', 'confirmed', 'active', 'returned', 'cancelled']
           && data.pointsEarned is int && data.pointsEarned >= 0 && data.pointsEarned <= 100000
@@ -250,8 +251,21 @@ service cloud.firestore {
             && 'guardianPhone' in request.resource.data && request.resource.data.guardianPhone is string && request.resource.data.guardianPhone.size() >= 8
             && 'facebookHandle' in request.resource.data && request.resource.data.facebookHandle is string && request.resource.data.facebookHandle.size() >= 1
             && 'damageLiabilityAccepted' in request.resource.data && request.resource.data.damageLiabilityAccepted == true
-            && request.resource.data.idCardImage.size() >= 20
-            && request.resource.data.selfieWithIdImage.size() >= 20
+            && (
+              (
+                request.resource.data.idCardImage.size() >= 20
+                && request.resource.data.selfieWithIdImage.size() >= 20
+              )
+              || (
+                'kycReused' in request.resource.data
+                && request.resource.data.kycReused == true
+                && 'phoneHash' in request.resource.data
+                && isValidPhoneHash(request.resource.data.phoneHash)
+                && exists(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash))
+                && 'kycVerified' in get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data
+                && get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.kycVerified == true
+              )
+            )
             && request.resource.data.paymentSlipImage.size() >= 20
             && !('trackingNumber' in request.resource.data) && !('grabTrackingUrl' in request.resource.data)
             && (!('depositPaid' in request.resource.data) || request.resource.data.depositPaid == false)
@@ -368,7 +382,7 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'uid', 'displayName', 'email', 'phone', 'phoneHash', 'socialHandle', 'points', 'stamps',
-            'totalOrders', 'totalSpent', 'tier', 'updatedAt'
+            'totalOrders', 'totalSpent', 'tier', 'kycVerified', 'kycUpdatedAt', 'updatedAt'
           ])
           && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
           && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
@@ -381,6 +395,8 @@ service cloud.firestore {
           && data.totalOrders is int && data.totalOrders >= 0 && data.totalOrders <= 100000
           && data.totalSpent is number && data.totalSpent >= 0
           && data.tier in ['Bunny Member', 'Pink VIP', 'Black Studio']
+          && (!('kycVerified' in data) || data.kycVerified is bool)
+          && (!('kycUpdatedAt' in data) || (data.kycUpdatedAt is string && data.kycUpdatedAt.size() <= 40))
           && data.updatedAt is timestamp;
       }
 
@@ -397,13 +413,14 @@ service cloud.firestore {
     match /loyalty_passes/{phoneHash} {
       function isValidLoyaltyPass(data) {
         return data.keys().hasAll(['id', 'points', 'stamps', 'totalOrders', 'tier', 'claimedByUid', 'updatedAt'])
-          && data.keys().hasOnly(['id', 'points', 'stamps', 'totalOrders', 'tier', 'claimedByUid', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'points', 'stamps', 'totalOrders', 'tier', 'claimedByUid', 'kycVerified', 'updatedAt'])
           && isValidPhoneHash(data.id)
           && data.points is int && data.points >= 0 && data.points <= 10000000
           && data.stamps is int && data.stamps >= 0 && data.stamps <= 20
           && data.totalOrders is int && data.totalOrders >= 0 && data.totalOrders <= 100000
           && data.tier in ['Bunny Member', 'Pink VIP', 'Black Studio']
           && data.claimedByUid is string && data.claimedByUid.size() <= 128
+          && (!('kycVerified' in data) || data.kycVerified is bool)
           && data.updatedAt is timestamp;
       }
 
@@ -415,6 +432,39 @@ service cloud.firestore {
         && isValidLoyaltyPass(request.resource.data)
         && request.resource.data.updatedAt == request.time
         && ((resource == null && request.resource.data.id == phoneHash) || (resource != null && request.resource.data.id == resource.data.id));
+      allow delete: if isValidPhoneHash(phoneHash) && isAdmin();
+    }
+
+    match /member_kyc/{phoneHash} {
+      function isValidMemberKyc(data) {
+        return data.keys().hasAll([
+            'id', 'phoneHash', 'customerName', 'phone', 'idCardImage', 'selfieWithIdImage', 'verifiedAtIso', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id', 'phoneHash', 'customerName', 'phone', 'socialHandle', 'facebookHandle',
+            'idCardImage', 'selfieWithIdImage', 'verifiedAtIso', 'updatedAt'
+          ])
+          && isValidPhoneHash(data.id)
+          && isValidPhoneHash(data.phoneHash)
+          && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+          && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20
+          && (!('socialHandle' in data) || (data.socialHandle is string && data.socialHandle.size() <= 120))
+          && (!('facebookHandle' in data) || (data.facebookHandle is string && data.facebookHandle.size() <= 120))
+          && data.idCardImage is string && data.idCardImage.size() >= 20 && data.idCardImage.size() <= 350000
+          && data.selfieWithIdImage is string && data.selfieWithIdImage.size() >= 20 && data.selfieWithIdImage.size() <= 350000
+          && data.verifiedAtIso is string && data.verifiedAtIso.size() <= 40
+          && data.updatedAt is timestamp;
+      }
+
+      // Strictly Admin-only KYC archive (ID card & selfie never readable by guests)
+      allow get: if isValidPhoneHash(phoneHash) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidPhoneHash(phoneHash)
+        && isAdmin()
+        && isValidMemberKyc(request.resource.data)
+        && request.resource.data.id == phoneHash
+        && request.resource.data.phoneHash == phoneHash
+        && request.resource.data.updatedAt == request.time;
       allow delete: if isValidPhoneHash(phoneHash) && isAdmin();
     }
 

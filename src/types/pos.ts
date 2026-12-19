@@ -161,6 +161,7 @@ export interface BookingOrder {
   unitPhotoCapturedAt?: string;
   idCardImage: string;
   selfieWithIdImage: string;
+  kycReused?: boolean;
   paymentSlipImage: string;
   receiptToken?: string;
   status: BookingStatus;
@@ -193,6 +194,8 @@ export interface MemberProfile {
   totalOrders: number;
   totalSpent: number;
   tier: MemberTier;
+  kycVerified?: boolean;
+  kycUpdatedAt?: string;
   updatedAt?: unknown;
 }
 
@@ -203,6 +206,20 @@ export interface LoyaltyPass {
   totalOrders: number;
   tier: MemberTier;
   claimedByUid: string;
+  kycVerified?: boolean;
+  updatedAt?: unknown;
+}
+
+export interface MemberKycRecord {
+  id: string;
+  phoneHash: string;
+  customerName: string;
+  phone: string;
+  socialHandle?: string;
+  facebookHandle?: string;
+  idCardImage: string;
+  selfieWithIdImage: string;
+  verifiedAtIso: string;
   updatedAt?: unknown;
 }
 
@@ -316,6 +333,7 @@ export interface PublicLoyaltySummary {
   stamps: number;
   totalOrders: number;
   tier: MemberTier;
+  kycVerified?: boolean;
 }
 
 export interface PromoValidationResult {

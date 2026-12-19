@@ -14,6 +14,7 @@ import {
   type BunnyBackupBundleV1,
   type CameraItem,
   type LocalStorageUsageStats,
+  type MemberKycRecord,
   type MemberProfile,
   type OwnerReport,
   type PromoCode,
@@ -38,6 +39,7 @@ export const LS_KEYS = {
   ORDERS: 'bunny_pos_orders_v1',
   UNIT_PHOTOS: 'bunny_pos_unit_photos_v1',
   MEMBERS: 'bunny_pos_members_v1',
+  MEMBER_KYC: 'bunny_pos_member_kyc_v1',
   PROMOS: 'bunny_pos_promos_v1',
   SETTINGS: 'bunny_pos_settings_v1',
   ADMIN_SEC: 'bunny_pos_admin_sec_v1',
@@ -275,6 +277,16 @@ export function readMembersDb(): MemberProfile[] {
 
 export function writeMembersDb(members: MemberProfile[]): void {
   writeJson(LS_KEYS.MEMBERS, members);
+}
+
+export function readMemberKycDb(): Record<string, MemberKycRecord> {
+  const raw = readJson<unknown>(LS_KEYS.MEMBER_KYC, {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return raw as Record<string, MemberKycRecord>;
+}
+
+export function writeMemberKycDb(map: Record<string, MemberKycRecord>): void {
+  writeJson(LS_KEYS.MEMBER_KYC, map);
 }
 
 export function readPromosDb(): PromoCode[] {

@@ -137,6 +137,11 @@ export class CustomerController {
   private isSubmitting = false;
   private isUploadingDocCount = 0;
   private step2SubmitError = '';
+  private lastKycLookupPhone = '';
+  private phoneKycVerified = false;
+  private overrideSavedKyc = false;
+  private isAutoCheckingKyc = false;
+  private kycLookupTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Hidden 5-click staff gate trigger
   private logoClicks = 0;
@@ -163,7 +168,73 @@ export class CustomerController {
     return this.isSubmitting || this.isUploadingDocCount > 0;
   }
 
+  private isReusingSavedKyc(): boolean {
+    const cleanPhone = normalizeThaiPhone(this.phone);
+    return (
+      this.phoneKycVerified &&
+      !this.overrideSavedKyc &&
+      cleanPhone.length >= 8 &&
+      cleanPhone === this.lastKycLookupPhone
+    );
+  }
+
+  private scheduleAutoKycCheck(rawPhone: string): void {
+    const cleanPhone = normalizeThaiPhone(rawPhone);
+    if (cleanPhone !== this.lastKycLookupPhone) {
+      this.phoneKycVerified = false;
+      this.overrideSavedKyc = false;
+    }
+    if (this.kycLookupTimer) {
+      clearTimeout(this.kycLookupTimer);
+      this.kycLookupTimer = null;
+    }
+    if (cleanPhone.length < 8 || cleanPhone === this.lastKycLookupPhone) {
+      return;
+    }
+    this.kycLookupTimer = setTimeout(() => {
+      void this.runSilentKycCheck(cleanPhone);
+    }, 550);
+  }
+
+  private hasAutoSnappedInitialSlot = false;
+
+  ensureValidInitialSlot(): void {
+    if (this.hasAutoSnappedInitialSlot) return;
+    if (this.bookingStep !== 1) return;
+    const cams = this.getCameras();
+    const slots = this.getSlots();
+    if (cams.length === 0 || slots.length === 0) return;
+    this.hasAutoSnappedInitialSlot = true;
+    this.snapToFirstAvailableSlot(cams);
+  }
+
+  private async runSilentKycCheck(cleanPhone: string): Promise<void> {
+    if (cleanPhone.length < 8 || this.isAutoCheckingKyc) return;
+    this.isAutoCheckingKyc = true;
+    try {
+      const summary = await lookupLoyaltyPublicByPhone(cleanPhone);
+      if (normalizeThaiPhone(this.phone) !== cleanPhone) return;
+      const prevVerified = this.phoneKycVerified;
+      this.lastKycLookupPhone = cleanPhone;
+      this.phoneKycVerified = Boolean(summary.kycVerified);
+      if (summary.found && !this.loyaltySummary) {
+        this.loyaltySummary = summary;
+      }
+      if (this.bookingStep === 2 && this.phoneKycVerified !== prevVerified) {
+        this.onStateChange();
+      }
+    } catch {
+      // Non-blocking: customer can still upload normally
+    } finally {
+      this.isAutoCheckingKyc = false;
+    }
+  }
+
   dispose(): void {
+    if (this.kycLookupTimer) {
+      clearTimeout(this.kycLookupTimer);
+      this.kycLookupTimer = null;
+    }
     this.stopReceiptUnitPhotosSubscription();
   }
 
@@ -1566,19 +1637,57 @@ export class CustomerController {
               </label>
             </div>
 
-            <!-- 3 Document Uploads -->
+            <!-- Document Uploads (Returning Verified Customers Only Need Payment Slip) -->
             <div class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="text-xs font-medium text-[#23191E]">ถ่ายรูป / แนบเอกสารยืนยันตัวตน &amp; สลิปโอนเงิน (ครบทั้ง 3 รูป)</p>
+                <p class="text-xs font-medium text-[#23191E]">
+                  ${
+                    this.isReusingSavedKyc()
+                      ? 'ลูกค้าเก่าที่ยืนยันบัตรแล้ว · แนบเฉพาะสลิปโอนเงินได้เลยค่ะ'
+                      : 'ถ่ายรูป / แนบเอกสารยืนยันตัวตน &amp; สลิปโอนเงิน (ครบทั้ง 3 รูป)'
+                  }
+                </p>
                 ${
                   !this.damageLiabilityAccepted
                     ? `<span class="text-[11px] font-semibold text-[#B9375E]">ล็อกอยู่ · ติ๊กยอมรับด้านบนก่อนเพื่อส่งเอกสาร</span>`
-                    : `<span class="text-[11px] font-semibold text-emerald-700">ปลดล็อกแล้ว · แตะเพื่อแนบครบทั้ง 3 รูปได้เลย</span>`
+                    : this.isReusingSavedKyc()
+                      ? `<span class="text-[11px] font-semibold text-emerald-700">✓ ใช้รูปบัตรเดิมที่ร้านบันทึกไว้ได้ทันที</span>`
+                      : `<span class="text-[11px] font-semibold text-emerald-700">ปลดล็อกแล้ว · แตะเพื่อแนบครบทั้ง 3 รูปได้เลย</span>`
                 }
               </div>
+              ${
+                this.isReusingSavedKyc()
+                  ? `<div class="rounded-xl border border-emerald-300 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                      <span><strong>✓ พบประวัติยืนยันบัตรประชาชนแล้ว</strong> — ไม่ต้องส่งบัตรและรูปคู่บัตรซ้ำ แนบแค่สลิปโอนเงินช่องที่ 3 ได้เลยค่ะ</span>
+                      <button type="button" data-override-kyc="1" class="text-[11px] font-semibold text-emerald-800 underline underline-offset-2 hover:text-[#23191E] whitespace-nowrap">อัปโหลดรูปบัตรใหม่</button>
+                    </div>`
+                  : this.phoneKycVerified && this.overrideSavedKyc
+                    ? `<div class="rounded-xl border border-[#DFB9C7] bg-[#FFF8FA] px-3.5 py-2 text-[11px] text-[#5A444E] flex flex-wrap items-center justify-between gap-2">
+                        <span>กำลังอัปโหลดรูปบัตรชุดใหม่เพื่อใช้กับคิวนี้</span>
+                        <button type="button" data-reuse-kyc="1" class="font-semibold text-[#9E2B4D] underline underline-offset-2 hover:text-[#23191E] whitespace-nowrap">ใช้รูปบัตรเดิมที่มีในระบบแทน</button>
+                      </div>`
+                    : ''
+              }
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                ${this.renderUploadCard('idCard', '1. ถ่ายรูป / แนบบัตรประชาชน', this.idCardImage, !this.damageLiabilityAccepted)}
-                ${this.renderUploadCard('selfie', '2. ถ่ายรูปคู่บัตรประชาชน', this.selfieWithIdImage, !this.damageLiabilityAccepted)}
+                ${
+                  this.isReusingSavedKyc()
+                    ? `<div class="flex flex-col items-center justify-center rounded-2xl border-2 border-emerald-300 bg-emerald-50/60 p-3 text-center">
+                         <div class="h-20 flex flex-col items-center justify-center text-emerald-800 space-y-1">
+                           <span class="text-lg font-bold">✓</span>
+                           <span class="text-[11px] font-semibold leading-tight">1. บัตรประชาชน</span>
+                           <span class="text-[10px] text-emerald-700">บันทึกไว้แล้ว ไม่ต้องส่งซ้ำ</span>
+                         </div>
+                       </div>
+                       <div class="flex flex-col items-center justify-center rounded-2xl border-2 border-emerald-300 bg-emerald-50/60 p-3 text-center">
+                         <div class="h-20 flex flex-col items-center justify-center text-emerald-800 space-y-1">
+                           <span class="text-lg font-bold">✓</span>
+                           <span class="text-[11px] font-semibold leading-tight">2. รูปคู่บัตรประชาชน</span>
+                           <span class="text-[10px] text-emerald-700">บันทึกไว้แล้ว ไม่ต้องส่งซ้ำ</span>
+                         </div>
+                       </div>`
+                    : `${this.renderUploadCard('idCard', '1. ถ่ายรูป / แนบบัตรประชาชน', this.idCardImage, !this.damageLiabilityAccepted)}
+                       ${this.renderUploadCard('selfie', '2. ถ่ายรูปคู่บัตรประชาชน', this.selfieWithIdImage, !this.damageLiabilityAccepted)}`
+                }
                 ${this.renderUploadCard('slip', '3. แนบสลิปโอนเงิน', this.paymentSlipImage, !this.damageLiabilityAccepted)}
               </div>
             </div>
@@ -1609,7 +1718,7 @@ export class CustomerController {
               </label>
               <label class="flex items-start gap-2.5 cursor-pointer rounded-xl border border-[#EBCBD6] bg-[#FFF8FA] p-2.5">
                 <input type="checkbox" name="pdpaConsentAccepted" ${this.pdpaConsentAccepted ? 'checked' : ''} required class="mt-0.5 accent-[#B9375E]" />
-                <span><strong class="text-[#23191E]">PDPA Consent:</strong> ยินยอมให้ร้านใช้ข้อมูลและภาพถ่ายบัตรประชาชนเพื่อยืนยันตัวตนในการเช่ากล้องเท่านั้น และลบทำลายเมื่อคืนกล้องเรียบร้อย</span>
+                <span><strong class="text-[#23191E]">PDPA Consent:</strong> ยินยอมให้ร้านใช้และเก็บภาพถ่ายบัตรประชาชนไว้เฉพาะในระบบแอดมินที่ปลอดภัยเพื่อยืนยันตัวตนในการเช่ากล้อง (ครั้งถัดไปไม่ต้องส่งซ้ำ) และแจ้งขอลบได้ทุกเมื่อทาง LINE ร้าน</span>
               </label>
             </div>
           </div>
@@ -3369,10 +3478,16 @@ export class CustomerController {
     if (!this.damageLiabilityAccepted) {
       missing.push('ติ๊กช่องยอมรับความรับผิดชอบความเสียหายก่อนแนบเอกสาร');
     }
-    const attachedDocs =
-      (this.idCardImage ? 1 : 0) + (this.selfieWithIdImage ? 1 : 0) + (this.paymentSlipImage ? 1 : 0);
-    if (attachedDocs < 3) {
-      missing.push(`แนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงิน (${attachedDocs}/3 รูป)`);
+    if (this.isReusingSavedKyc()) {
+      if (!this.paymentSlipImage) {
+        missing.push('แนบสลิปโอนเงิน (บัตรและรูปคู่บัตรใช้ข้อมูลเดิมได้เลย)');
+      }
+    } else {
+      const attachedDocs =
+        (this.idCardImage ? 1 : 0) + (this.selfieWithIdImage ? 1 : 0) + (this.paymentSlipImage ? 1 : 0);
+      if (attachedDocs < 3) {
+        missing.push(`แนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงิน (${attachedDocs}/3 รูป)`);
+      }
     }
     if (
       !this.socialVerifiedAccepted ||
@@ -3403,7 +3518,9 @@ export class CustomerController {
       } px-3.5 py-2.5 text-[11px] space-y-1">
         ${
           missingItems.length === 0
-            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูล แนบรูป 3 ใบ และติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย</p>`
+            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูล ${
+                this.isReusingSavedKyc() ? 'แนบสลิปโอนเงิน' : 'แนบรูป 3 ใบ'
+              } และติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย</p>`
             : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอก/แนบให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
                <ul class="list-disc pl-4 space-y-0.5">${missingItems.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`
         }
@@ -3452,8 +3569,11 @@ export class CustomerController {
       showToast(msg, 'warning');
       return false;
     }
-    if (!this.idCardImage || !this.selfieWithIdImage || !this.paymentSlipImage) {
-      const msg = 'กรุณาถ่ายรูปหรือแนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป';
+    const reusingKyc = this.isReusingSavedKyc();
+    if (!this.paymentSlipImage || (!reusingKyc && (!this.idCardImage || !this.selfieWithIdImage))) {
+      const msg = reusingKyc
+        ? 'กรุณาแนบสลิปโอนเงินให้เรียบร้อยก่อนยืนยันคิวค่ะ (ไม่ต้องส่งบัตรซ้ำ)'
+        : 'กรุณาถ่ายรูปหรือแนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป';
       this.step2SubmitError = msg;
       showToast(msg, 'warning');
       return false;
@@ -3544,8 +3664,9 @@ export class CustomerController {
         damageLiabilityAccepted: this.damageLiabilityAccepted,
         rulesAccepted: this.rulesAccepted,
         pdpaConsentAccepted: this.pdpaConsentAccepted,
-        idCardImage: this.idCardImage,
-        selfieWithIdImage: this.selfieWithIdImage,
+        idCardImage: this.isReusingSavedKyc() ? '' : this.idCardImage,
+        selfieWithIdImage: this.isReusingSavedKyc() ? '' : this.selfieWithIdImage,
+        reuseSavedKyc: this.isReusingSavedKyc(),
         paymentSlipImage: this.paymentSlipImage,
       });
 
@@ -3573,6 +3694,9 @@ export class CustomerController {
       this.idCardImage = '';
       this.selfieWithIdImage = '';
       this.paymentSlipImage = '';
+      this.lastKycLookupPhone = '';
+      this.phoneKycVerified = false;
+      this.overrideSavedKyc = false;
       this.pointsToRedeem = 0;
       this.useFreeSixth = false;
       this.appliedPromo = null;
@@ -3591,10 +3715,20 @@ export class CustomerController {
       );
     } catch (err) {
       const friendly = formatFriendlyError(err, 'ส่งคำสั่งจองไม่สำเร็จ');
+      if (
+        friendly.includes('ไม่พบสถานะยืนยันบัตรเดิม') ||
+        friendly.includes('ไม่พบประวัติยืนยันบัตร')
+      ) {
+        this.phoneKycVerified = false;
+        this.overrideSavedKyc = true;
+      }
       this.step2SubmitError = friendly;
       showToast(friendly, 'error');
     } finally {
       this.isSubmitting = false;
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+      }
       this.onStateChange();
       if (this.step2SubmitError) {
         requestAnimationFrame(() => {
@@ -3672,11 +3806,16 @@ export class CustomerController {
       try {
         const summary = await lookupLoyaltyPublicByPhone(normalized);
         this.loyaltySummary = summary;
+        this.lastKycLookupPhone = normalized;
+        this.phoneKycVerified = Boolean(summary.kycVerified);
+        this.overrideSavedKyc = false;
         showToast(
-          summary.found
-            ? `พบสิทธิ์สมาชิก: มี ${summary.points} แต้ม · ${summary.stamps} แสตมป์`
-            : 'ยังไม่พบประวัติแต้มสะสมในระบบ (เช่ารายวัน 1 วัน+ รับ +1 แต้มทันทีหลังจบงาน)',
-          summary.found ? 'success' : 'pink',
+          summary.kycVerified
+            ? `พบประวัติลูกค้าประจำ ✓ มี ${summary.points} แต้ม · ${summary.stamps} แสตมป์ (ไม่ต้องส่งบัตรประชาชนซ้ำ!)`
+            : summary.found
+              ? `พบสิทธิ์สมาชิก: มี ${summary.points} แต้ม · ${summary.stamps} แสตมป์`
+              : 'ยังไม่พบประวัติแต้มสะสมในระบบ (เช่ารายวัน 1 วัน+ รับ +1 แต้มทันทีหลังจบงาน)',
+          summary.found || summary.kycVerified ? 'success' : 'pink',
         );
       } catch (err) {
         showToast(formatFriendlyError(err, 'ตรวจสอบแต้มสะสมไม่สำเร็จ'), 'error');
@@ -4436,6 +4575,7 @@ export class CustomerController {
       });
       bindSyncedText('[name="phone"]', (val) => {
         this.phone = val;
+        this.scheduleAutoKycCheck(val);
       });
       bindSyncedText('[name="guardianPhone"]', (val) => {
         this.guardianPhone = val;
@@ -4483,6 +4623,22 @@ export class CustomerController {
       });
     }
 
+    root.querySelectorAll<HTMLElement>('[data-override-kyc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.syncStep3FormFields(root);
+        this.overrideSavedKyc = true;
+        this.onStateChange();
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-reuse-kyc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.syncStep3FormFields(root);
+        this.overrideSavedKyc = false;
+        this.onStateChange();
+      });
+    });
+
     root.querySelectorAll<HTMLElement>('[data-locked-upload]').forEach((btn) => {
       btn.addEventListener('click', () => {
         showToast('กรุณาติ๊กยอมรับชดใช้ค่าเสียหายในการเช่าด้านบนก่อน จึงจะส่งเอกสารได้', 'warning');
@@ -4510,7 +4666,18 @@ export class CustomerController {
         if (statusHost) statusHost.textContent = 'กำลังย่อขนาดรูป...';
         this.isUploadingDocCount += 1;
         try {
-          const compressed = await compressImageToDataUrl(file);
+          const compressed = await Promise.race([
+            compressImageToDataUrl(file),
+            new Promise<string>((_, reject) =>
+              setTimeout(
+                () =>
+                  reject(
+                    new Error('ใช้เวลาย่อรูปนานเกินไป กรุณาแคปหน้าจอรูปภาพหรือเลือกไฟล์ JPG แล้วลองใหม่ค่ะ'),
+                  ),
+                15000,
+              ),
+            ),
+          ]);
           if (!compressed || compressed.length < 20 || !compressed.startsWith('data:image/')) {
             throw new Error('ไฟล์รูปไม่สมบูรณ์ กรุณาเลือกไฟล์ JPG หรือ PNG ใหม่อีกครั้งค่ะ');
           }

@@ -147,6 +147,7 @@ class BunnyCammyPOSApp {
         if (isAdminSessionUnlocked()) {
           this.adminSlots = rawSlots;
         }
+        this.customerCtrl.ensureValidInitialSlot();
         this.scheduleBackgroundRender();
       },
       (err) => {
@@ -315,10 +316,43 @@ class BunnyCammyPOSApp {
         this.adminCtrl.bindEvents(this.root);
       } else {
         this.customerCtrl.syncActiveFormState(this.root);
+        const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+        const focusName =
+          activeEl &&
+          this.root.contains(activeEl) &&
+          (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+          activeEl.getAttribute('type') !== 'file' &&
+          activeEl.getAttribute('type') !== 'checkbox'
+            ? activeEl.getAttribute('name')
+            : null;
+        const focusId = !focusName && activeEl && this.root.contains(activeEl) ? activeEl.id || null : null;
+        const selStart =
+          activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
+        const selEnd =
+          activeEl && typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null;
+
         this.root.innerHTML =
           this.customerCtrl.render() + this.adminCtrl.renderGateModal();
         this.customerCtrl.bindEvents(this.root);
         this.adminCtrl.bindEvents(this.root);
+
+        if (focusName || focusId) {
+          const nextEl = (
+            focusName
+              ? this.root.querySelector(`[name="${focusName}"]`)
+              : this.root.querySelector(`#${focusId}`)
+          ) as HTMLInputElement | HTMLTextAreaElement | null;
+          if (nextEl && typeof nextEl.focus === 'function') {
+            nextEl.focus({ preventScroll: true });
+            if (selStart !== null && selEnd !== null && typeof nextEl.setSelectionRange === 'function') {
+              try {
+                nextEl.setSelectionRange(selStart, selEnd);
+              } catch {
+                // Ignore selection errors on tel/number inputs
+              }
+            }
+          }
+        }
       }
     } catch (err) {
       this.renderFallbackBoundary(err);

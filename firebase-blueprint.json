@@ -124,6 +124,7 @@
         "returnPhotoAt": { "type": "string", "maxLength": 40 },
         "idCardImage": { "type": "string", "maxLength": 350000 },
         "selfieWithIdImage": { "type": "string", "maxLength": 350000 },
+        "kycReused": { "type": "boolean" },
         "paymentSlipImage": { "type": "string", "maxLength": 350000 },
         "receiptToken": { "type": "string", "maxLength": 64 },
         "status": { "type": "string", "enum": ["pending", "confirmed", "active", "returned", "cancelled"] },
@@ -173,13 +174,15 @@
         "totalOrders": { "type": "integer" },
         "totalSpent": { "type": "number" },
         "tier": { "type": "string", "enum": ["Bunny Member", "Pink VIP", "Black Studio"] },
+        "kycVerified": { "type": "boolean" },
+        "kycUpdatedAt": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "email", "points", "totalOrders", "totalSpent", "tier", "updatedAt"]
     },
     "LoyaltyPass": {
       "title": "LoyaltyPass",
-      "description": "Non-PII phone-hash indexed loyalty balance and returning-customer flag managed by admin",
+      "description": "Non-PII phone-hash indexed loyalty balance, returning-customer flag, and kycVerified boolean managed by admin",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
@@ -188,9 +191,28 @@
         "totalOrders": { "type": "integer" },
         "tier": { "type": "string", "enum": ["Bunny Member", "Pink VIP", "Black Studio"] },
         "claimedByUid": { "type": "string", "maxLength": 128 },
+        "kycVerified": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "points", "stamps", "totalOrders", "tier", "claimedByUid", "updatedAt"]
+    },
+    "MemberKyc": {
+      "title": "MemberKyc",
+      "description": "Admin-only verified customer KYC archive (ID card + selfie with ID) indexed by SHA-256 phoneHash so returning customers only upload payment slip",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+        "phoneHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "socialHandle": { "type": "string", "maxLength": 120 },
+        "facebookHandle": { "type": "string", "maxLength": 120 },
+        "idCardImage": { "type": "string", "minLength": 20, "maxLength": 350000 },
+        "selfieWithIdImage": { "type": "string", "minLength": 20, "maxLength": 350000 },
+        "verifiedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "phoneHash", "customerName", "phone", "idCardImage", "selfieWithIdImage", "verifiedAtIso", "updatedAt"]
     },
     "PromoCode": {
       "title": "PromoCode",
@@ -323,7 +345,11 @@
     },
     "/loyalty_passes/{phoneHash}": {
       "schema": { "$ref": "#/entities/LoyaltyPass" },
-      "description": "Non-PII SHA-256 phone-hash index for returning-customer discount & points sync"
+      "description": "Non-PII SHA-256 phone-hash index for returning-customer discount, points, and kycVerified flag"
+    },
+    "/member_kyc/{phoneHash}": {
+      "schema": { "$ref": "#/entities/MemberKyc" },
+      "description": "Admin-only verified customer ID card and selfie archive indexed by SHA-256 phoneHash"
     },
     "/settings/store_public": {
       "schema": { "$ref": "#/entities/StorePublicSettings" },

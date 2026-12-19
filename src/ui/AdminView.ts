@@ -20,12 +20,14 @@ import {
   DEFAULT_RULES_LIST,
   DEFAULT_STORE_GROUP_CAMERA_IMAGE,
   deleteCameraAdmin,
+  deleteMemberKycAdmin,
   deletePromoAdmin,
   deleteQueueSlotAdmin,
   disableAllPromosAdmin,
   ensureCloudSeededOnAdminLogin,
   exportBackupAdmin,
   fetchBookingsPageAdmin,
+  fetchMemberKycAdmin,
   fetchMembersPageAdmin,
   getStorageStatsAdmin,
   hasAdminPinConfigured,
@@ -37,6 +39,8 @@ import {
   pushLocalDataToCloudAdmin,
   saveBookingUnitPhotosAdmin,
   saveCameraAdmin,
+  saveMemberKycAdmin,
+  saveOrderKycToArchiveAdmin,
   savePromoAdmin,
   saveQueueSlotAdmin,
   saveStoreSettingsAdmin,
@@ -61,6 +65,7 @@ import type {
   CameraCategory,
   CameraItem,
   DeliveryStatus,
+  MemberKycRecord,
   MemberProfile,
   MemberTier,
   PromoCode,
@@ -214,6 +219,17 @@ export class AdminController {
     stamps: 1,
   };
   private memberSaveBusy = false;
+
+  private inspectedOrderKyc: MemberKycRecord | null = null;
+  private inspectedOrderKycLoading = false;
+  private savingOrderKyc = false;
+  private kycModalMember: MemberProfile | null = null;
+  private kycModalRecord: MemberKycRecord | null = null;
+  private kycModalLoading = false;
+  private kycModalBusy = false;
+  private kycModalConfirmDelete = false;
+  private kycDraftIdCard = '';
+  private kycDraftSelfie = '';
 
   private knownPendingIds = new Set<string>();
   private initialOrdersLoaded = false;
@@ -619,6 +635,7 @@ export class AdminController {
       ${this.renderEditQueueModal(cameras)}
       ${this.renderConfirmRefundDeleteModal()}
       ${this.renderZoomImageModal()}
+      ${this.renderMemberKycModal()}
       ${this.renderGmailConfirmModal()}
     `;
   }
@@ -1985,6 +2002,11 @@ export class AdminController {
                               ? `<span class="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">รอยืนยันเบอร์หน้าเว็บ</span>`
                               : ''
                           }
+                          ${
+                            m.kycVerified
+                              ? `<span class="rounded border border-emerald-500/50 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">✓ มีบัตรในคลัง</span>`
+                              : ''
+                          }
                         </div>
                         <p class="text-xs text-zinc-400 mt-0.5">${escapeHtml(m.email || (m.phone ? `โทร ${m.phone}` : 'ลูกค้าเบอร์โทร'))}</p>
                       </td>
@@ -2005,6 +2027,13 @@ export class AdminController {
                       </td>
                       <td class="px-4 py-3.5 text-right">
                         <div class="inline-flex flex-wrap justify-end items-center gap-1">
+                          <button type="button" data-open-member-kyc="${escapeHtml(m.uid)}" class="rounded border ${
+                            m.kycVerified
+                              ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                              : 'border-zinc-500/40 bg-zinc-500/10 text-zinc-200 hover:border-[#FF4D8D]/50 hover:text-white'
+                          } px-2 py-1 text-[11px] font-medium">
+                            ${m.kycVerified ? 'ดูรูปบัตร' : 'เพิ่มรูปบัตร'}
+                          </button>
                           <button data-member-stamp="${escapeHtml(m.uid)}" data-delta="-1" class="rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-300 hover:text-white">-1 ดวง</button>
                           <button data-member-stamp="${escapeHtml(m.uid)}" data-delta="1" class="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/20">+1 ดวง</button>
                           <button data-member-pts="${escapeHtml(m.uid)}" data-delta="-1" class="rounded border border-white/15 px-2 py-1 text-[11px] text-zinc-300 hover:text-white">-1 แต้ม</button>
@@ -2470,38 +2499,83 @@ export class AdminController {
           })()}
 
           <!-- 3 KYC & Payment Photos -->
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="space-y-1.5">
-              <p class="text-xs text-zinc-400">1. บัตรประชาชน</p>
-              ${
-                o.idCardImage
-                  ? `<button data-zoom-img="${escapeHtml(o.idCardImage)}" data-zoom-title="บัตรประชาชน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
-                      <img src="${escapeHtml(o.idCardImage)}" alt="ID Card" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
-                    </button>`
-                  : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)</div>`
-              }
-            </div>
-            <div class="space-y-1.5">
-              <p class="text-xs text-zinc-400">2. รูปคู่บัตรประชาชน</p>
-              ${
-                o.selfieWithIdImage
-                  ? `<button data-zoom-img="${escapeHtml(o.selfieWithIdImage)}" data-zoom-title="รูปคู่บัตร - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
-                      <img src="${escapeHtml(o.selfieWithIdImage)}" alt="Selfie with ID" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
-                    </button>`
-                  : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)</div>`
-              }
-            </div>
-            <div class="space-y-1.5">
-              <p class="text-xs text-zinc-400">3. สลิปโอนเงิน (รวมค่าเช่า + มัดจำ ${formatTHB(dep.depositAmount)})</p>
-              ${
-                o.paymentSlipImage
-                  ? `<button data-zoom-img="${escapeHtml(o.paymentSlipImage)}" data-zoom-title="สลิปโอนเงิน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
-                      <img src="${escapeHtml(o.paymentSlipImage)}" alt="Payment Slip" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
-                    </button>`
-                  : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)</div>`
-              }
-            </div>
-          </div>
+          ${(() => {
+            const archivedId = this.inspectedOrderKyc?.idCardImage || '';
+            const archivedSelfie = this.inspectedOrderKyc?.selfieWithIdImage || '';
+            const displayIdCard = o.idCardImage || archivedId;
+            const displaySelfie = o.selfieWithIdImage || archivedSelfie;
+            const idFromArchive = !o.idCardImage && Boolean(archivedId);
+            const selfieFromArchive = !o.selfieWithIdImage && Boolean(archivedSelfie);
+            const hasOrderKycPair = Boolean(o.idCardImage && o.selfieWithIdImage);
+            const archivedRawDate =
+              this.inspectedOrderKyc?.verifiedAtIso ||
+              (typeof this.inspectedOrderKyc?.updatedAt === 'string'
+                ? this.inspectedOrderKyc.updatedAt
+                : '');
+            const archivedDate = archivedRawDate ? formatThaiTimestamp(archivedRawDate) : '';
+            const emptyKycMsg = this.inspectedOrderKycLoading
+              ? 'กำลังดึงรูปบัตรจากคลังลูกค้าประจำ...'
+              : o.kycReused
+                ? 'ไม่พบรูปบัตรในคลัง (อาจถูกลบตามคำขอ PDPA)'
+                : 'ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)';
+            return `
+              <div class="space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <p class="text-xs font-semibold text-zinc-200">เอกสารยืนยันตัวตน &amp; สลิปโอนเงิน</p>
+                    ${
+                      o.kycReused || idFromArchive || selfieFromArchive
+                        ? `<span class="rounded border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            ดึงจากคลังลูกค้าประจำ ✓${archivedDate ? ` · อัปเดต ${escapeHtml(archivedDate)}` : ''}
+                          </span>`
+                        : ''
+                    }
+                  </div>
+                  ${
+                    hasOrderKycPair
+                      ? `<button type="button" id="inspect-save-kyc-btn" ${
+                          this.savingOrderKyc ? 'disabled' : ''
+                        } class="rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60">
+                          ${this.savingOrderKyc ? 'กำลังบันทึก...' : 'บันทึกบัตรเข้าคลังลูกค้าประจำ'}
+                        </button>`
+                      : ''
+                  }
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div class="space-y-1.5">
+                    <p class="text-xs text-zinc-400">1. บัตรประชาชน${idFromArchive ? ' <span class="text-emerald-300">(จากคลัง)</span>' : ''}</p>
+                    ${
+                      displayIdCard
+                        ? `<button data-zoom-img="${escapeHtml(displayIdCard)}" data-zoom-title="บัตรประชาชน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border ${idFromArchive ? 'border-emerald-500/40' : 'border-white/15'} bg-black">
+                            <img src="${escapeHtml(displayIdCard)}" alt="ID Card" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
+                          </button>`
+                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">${escapeHtml(emptyKycMsg)}</div>`
+                    }
+                  </div>
+                  <div class="space-y-1.5">
+                    <p class="text-xs text-zinc-400">2. รูปคู่บัตรประชาชน${selfieFromArchive ? ' <span class="text-emerald-300">(จากคลัง)</span>' : ''}</p>
+                    ${
+                      displaySelfie
+                        ? `<button data-zoom-img="${escapeHtml(displaySelfie)}" data-zoom-title="รูปคู่บัตร - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border ${selfieFromArchive ? 'border-emerald-500/40' : 'border-white/15'} bg-black">
+                            <img src="${escapeHtml(displaySelfie)}" alt="Selfie with ID" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
+                          </button>`
+                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">${escapeHtml(emptyKycMsg)}</div>`
+                    }
+                  </div>
+                  <div class="space-y-1.5">
+                    <p class="text-xs text-zinc-400">3. สลิปโอนเงิน (รวมค่าเช่า + มัดจำ ${formatTHB(dep.depositAmount)})</p>
+                    ${
+                      o.paymentSlipImage
+                        ? `<button data-zoom-img="${escapeHtml(o.paymentSlipImage)}" data-zoom-title="สลิปโอนเงิน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
+                            <img src="${escapeHtml(o.paymentSlipImage)}" alt="Payment Slip" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
+                          </button>`
+                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)</div>`
+                    }
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
 
           <!-- Deposit & Pickup/Return Condition Photos Gate -->
           <div class="rounded-xl border border-rose-500/35 bg-[#0B0A0D] p-4 space-y-4">
@@ -2984,6 +3058,115 @@ export class AdminController {
             <button id="close-zoom-img-btn" class="rounded-lg border border-white/20 px-3 py-1 text-xs">ปิด</button>
           </div>
           <img src="${escapeHtml(this.zoomImageSrc)}" alt="Preview" class="mx-auto max-h-[82vh] rounded-2xl border border-white/15 object-contain" />
+        </div>
+      </div>
+    `;
+  }
+
+  private renderMemberKycModal(): string {
+    const m = this.kycModalMember;
+    if (!m) return '';
+    const record = this.kycModalRecord;
+    const previewIdCard = this.kycDraftIdCard || record?.idCardImage || '';
+    const previewSelfie = this.kycDraftSelfie || record?.selfieWithIdImage || '';
+    const hasDraftChanges = Boolean(this.kycDraftIdCard || this.kycDraftSelfie);
+    const updatedRaw =
+      record?.verifiedAtIso ||
+      (typeof record?.updatedAt === 'string' ? record.updatedAt : '') ||
+      m.kycUpdatedAt ||
+      '';
+    const updatedText = updatedRaw ? formatThaiTimestamp(updatedRaw) : '';
+
+    return `
+      <div class="fixed inset-0 z-[58] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 overflow-y-auto">
+        <div class="w-full max-w-2xl rounded-2xl border border-emerald-500/35 bg-[#131116] p-6 my-8 shadow-2xl space-y-5">
+          <div class="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="text-xs font-semibold text-emerald-300">คลังบัตรประชาชนลูกค้า (เฉพาะแอดมิน)</p>
+                ${
+                  record || m.kycVerified
+                    ? `<span class="rounded border border-emerald-500/50 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">✓ ยืนยันบัตรแล้ว</span>`
+                    : `<span class="rounded border border-zinc-500/40 bg-zinc-500/15 px-1.5 py-0.5 text-[10px] text-zinc-300">ยังไม่มีรูปบัตร</span>`
+                }
+              </div>
+              <h2 class="font-display text-lg font-semibold text-white">${escapeHtml(m.displayName)}</h2>
+              <p class="text-xs text-zinc-400">
+                โทร ${escapeHtml(m.phone || '-')} · ${escapeHtml(m.socialHandle || '-')}
+                ${updatedText ? ` · บันทึกล่าสุด ${escapeHtml(updatedText)}` : ''}
+              </p>
+            </div>
+            <button type="button" id="close-member-kyc-modal-btn" class="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-zinc-400 hover:text-white">ปิด</button>
+          </div>
+
+          <p class="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-100 leading-relaxed">
+            เมื่อลูกค้ามีรูปบัตรทั้ง 2 รูปในคลังนี้แล้ว ครั้งต่อไปลูกค้ากรอกเบอร์โทรเดิมหน้าเว็บจะไม่ต้องส่งบัตรและรูปคู่บัตรซ้ำ — แนบแค่สลิปโอนเงินอย่างเดียวได้เลยค่ะ
+            (รูปบัตรถูกเก็บปลอดภัยเฉพาะแอดมินที่เข้าสู่ระบบเท่านั้น ลูกค้าทั่วไปเปิดดูไม่ได้)
+          </p>
+
+          ${
+            this.kycModalLoading
+              ? `<div class="rounded-xl border border-white/10 bg-[#0B0A0D] py-12 text-center text-sm text-zinc-400">กำลังโหลดรูปบัตรประชาชน...</div>`
+              : `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-xs font-medium text-zinc-200">1. บัตรประชาชน</p>
+                      <label class="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#FF4D8D]/60">
+                        ${previewIdCard ? 'เปลี่ยนรูป' : 'อัปโหลดรูป'}
+                        <input type="file" accept="image/*" data-upload-member-kyc="idCard" class="hidden" />
+                      </label>
+                    </div>
+                    ${
+                      previewIdCard
+                        ? `<button type="button" data-zoom-img="${escapeHtml(previewIdCard)}" data-zoom-title="บัตรประชาชน - ${escapeHtml(m.displayName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
+                            <img src="${escapeHtml(previewIdCard)}" alt="ID Card" class="h-48 w-full object-cover hover:scale-105 transition-transform" />
+                          </button>`
+                        : `<div class="flex h-48 items-center justify-center rounded-xl border border-dashed border-white/20 bg-[#0B0A0D] px-4 text-center text-xs text-zinc-400">ยังไม่มีรูปบัตรประชาชน — กดอัปโหลดรูปด้านบนได้</div>`
+                    }
+                  </div>
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-xs font-medium text-zinc-200">2. รูปคู่บัตรประชาชน</p>
+                      <label class="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#FF4D8D]/60">
+                        ${previewSelfie ? 'เปลี่ยนรูป' : 'อัปโหลดรูป'}
+                        <input type="file" accept="image/*" data-upload-member-kyc="selfie" class="hidden" />
+                      </label>
+                    </div>
+                    ${
+                      previewSelfie
+                        ? `<button type="button" data-zoom-img="${escapeHtml(previewSelfie)}" data-zoom-title="รูปคู่บัตร - ${escapeHtml(m.displayName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
+                            <img src="${escapeHtml(previewSelfie)}" alt="Selfie with ID" class="h-48 w-full object-cover hover:scale-105 transition-transform" />
+                          </button>`
+                        : `<div class="flex h-48 items-center justify-center rounded-xl border border-dashed border-white/20 bg-[#0B0A0D] px-4 text-center text-xs text-zinc-400">ยังไม่มีรูปคู่บัตรประชาชน — กดอัปโหลดรูปด้านบนได้</div>`
+                    }
+                  </div>
+                </div>
+              `
+          }
+
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+            <div class="flex items-center gap-2">
+              ${
+                record || m.kycVerified
+                  ? this.kycModalConfirmDelete
+                    ? `<span class="text-xs text-rose-300">ยืนยันลบรูปบัตรถาวร?</span>
+                       <button type="button" id="confirm-delete-member-kyc-btn" ${this.kycModalBusy ? 'disabled' : ''} class="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-60">ลบเลย</button>
+                       <button type="button" id="cancel-delete-member-kyc-btn" class="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-zinc-300 hover:text-white">ยกเลิก</button>`
+                    : `<button type="button" id="ask-delete-member-kyc-btn" class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20">ลบรูปบัตร (PDPA)</button>`
+                  : `<span class="text-[11px] text-zinc-500">ต้องอัปโหลดครบทั้ง 2 รูปจึงจะบันทึกได้</span>`
+              }
+            </div>
+            <div class="flex items-center gap-2">
+              ${
+                hasDraftChanges
+                  ? `<button type="button" id="save-member-kyc-btn" ${this.kycModalBusy ? 'disabled' : ''} class="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-emerald-400 disabled:opacity-60">
+                      ${this.kycModalBusy ? 'กำลังบันทึก...' : 'บันทึกรูปบัตรเข้าคลัง'}
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -3817,14 +4000,83 @@ export class AdminController {
     root.querySelectorAll<HTMLElement>('[data-inspect-order]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.inspectOrder;
-        this.inspectedOrder = this.orders.find((o) => o.id === id) || null;
+        const order = this.orders.find((o) => o.id === id) || null;
+        this.inspectedOrder = order;
+        this.inspectedOrderKyc = null;
+        this.inspectedOrderKycLoading = false;
+        if (
+          order &&
+          (order.kycReused || !order.idCardImage || !order.selfieWithIdImage) &&
+          (order.phoneHash || order.phone)
+        ) {
+          this.inspectedOrderKycLoading = true;
+          const targetId = order.id;
+          const lookupKey = order.phoneHash || order.phone;
+          void fetchMemberKycAdmin(lookupKey)
+            .then((rec) => {
+              if (this.inspectedOrder?.id !== targetId) return;
+              this.inspectedOrderKyc = rec;
+            })
+            .catch(() => {
+              if (this.inspectedOrder?.id !== targetId) return;
+              this.inspectedOrderKyc = null;
+            })
+            .finally(() => {
+              if (this.inspectedOrder?.id !== targetId) return;
+              this.inspectedOrderKycLoading = false;
+              this.onStateChange();
+            });
+        }
         this.onStateChange();
       });
     });
 
     root.querySelector('#close-inspect-order-btn')?.addEventListener('click', () => {
       this.inspectedOrder = null;
+      this.inspectedOrderKyc = null;
+      this.inspectedOrderKycLoading = false;
       this.onStateChange();
+    });
+
+    root.querySelector('#inspect-save-kyc-btn')?.addEventListener('click', async () => {
+      const o = this.inspectedOrder;
+      if (!o || this.savingOrderKyc) return;
+      if (!o.idCardImage || !o.selfieWithIdImage) {
+        showToast('ออเดอร์นี้ไม่มีรูปบัตรประชาชนครบทั้ง 2 รูป', 'error');
+        return;
+      }
+      this.savingOrderKyc = true;
+      this.onStateChange();
+      try {
+        const result = await saveOrderKycToArchiveAdmin(o);
+        const existsIdx = this.members.findIndex((m) => m.uid === result.member.uid);
+        if (existsIdx >= 0) {
+          this.members = this.members.map((m, idx) => (idx === existsIdx ? result.member : m));
+        } else {
+          this.members = [result.member, ...this.members];
+        }
+        this.inspectedOrderKyc = {
+          id: result.phoneHash,
+          phoneHash: result.phoneHash,
+          phone: o.phone,
+          customerName: o.customerName,
+          socialHandle: o.socialHandle || '',
+          facebookHandle: o.facebookHandle || '',
+          idCardImage: o.idCardImage,
+          selfieWithIdImage: o.selfieWithIdImage,
+          verifiedAtIso: result.verifiedAtIso,
+          updatedAt: result.verifiedAtIso,
+        };
+        showToast(
+          `บันทึกรูปบัตรของคุณ ${o.customerName} เข้าคลังลูกค้าประจำแล้ว — รอบหน้าแนบแค่สลิปได้เลย`,
+          'success',
+        );
+      } catch (err) {
+        showToast(formatFriendlyError(err, 'บันทึกรูปบัตรเข้าคลังไม่สำเร็จ'), 'error');
+      } finally {
+        this.savingOrderKyc = false;
+        this.onStateChange();
+      }
     });
 
     root.querySelector('#inspect-order-email-btn')?.addEventListener('click', () => {
@@ -4792,6 +5044,163 @@ export class AdminController {
           showToast(formatFriendlyError(err, 'ปรับแสตมป์ไม่สำเร็จ'), 'error');
         }
       });
+    });
+
+    // Member KYC Archive Viewer / Manager
+    root.querySelectorAll<HTMLElement>('[data-open-member-kyc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.openMemberKyc;
+        const member = this.members.find((m) => m.uid === uid);
+        if (!member) return;
+        this.kycModalMember = member;
+        this.kycModalRecord = null;
+        this.kycDraftIdCard = '';
+        this.kycDraftSelfie = '';
+        this.kycModalConfirmDelete = false;
+        this.kycModalBusy = false;
+        const lookupKey = member.phoneHash || member.phone;
+        if (lookupKey) {
+          this.kycModalLoading = true;
+          const targetUid = member.uid;
+          void fetchMemberKycAdmin(lookupKey)
+            .then((rec) => {
+              if (this.kycModalMember?.uid !== targetUid) return;
+              this.kycModalRecord = rec;
+            })
+            .catch((err) => {
+              if (this.kycModalMember?.uid !== targetUid) return;
+              showToast(formatFriendlyError(err, 'โหลดรูปบัตรประชาชนไม่สำเร็จ'), 'error');
+            })
+            .finally(() => {
+              if (this.kycModalMember?.uid !== targetUid) return;
+              this.kycModalLoading = false;
+              this.onStateChange();
+            });
+        } else {
+          this.kycModalLoading = false;
+        }
+        this.onStateChange();
+      });
+    });
+
+    root.querySelector('#close-member-kyc-modal-btn')?.addEventListener('click', () => {
+      this.kycModalMember = null;
+      this.kycModalRecord = null;
+      this.kycModalLoading = false;
+      this.kycModalBusy = false;
+      this.kycModalConfirmDelete = false;
+      this.kycDraftIdCard = '';
+      this.kycDraftSelfie = '';
+      this.onStateChange();
+    });
+
+    root.querySelectorAll<HTMLInputElement>('[data-upload-member-kyc]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const kind = input.dataset.uploadMemberKyc;
+        try {
+          const compressed = await compressImageToDataUrl(file, 900, 0.72);
+          if (kind === 'idCard') {
+            this.kycDraftIdCard = compressed;
+          } else if (kind === 'selfie') {
+            this.kycDraftSelfie = compressed;
+          }
+          this.onStateChange();
+        } catch (err) {
+          showToast(formatFriendlyError(err, 'ย่อรูปบัตรไม่สำเร็จ กรุณาลองรูปอื่น'), 'error');
+        }
+      });
+    });
+
+    root.querySelector('#save-member-kyc-btn')?.addEventListener('click', async () => {
+      const m = this.kycModalMember;
+      if (!m || this.kycModalBusy) return;
+      const nextIdCard = this.kycDraftIdCard || this.kycModalRecord?.idCardImage || '';
+      const nextSelfie = this.kycDraftSelfie || this.kycModalRecord?.selfieWithIdImage || '';
+      if (!nextIdCard || !nextSelfie) {
+        showToast('กรุณาอัปโหลดให้ครบทั้งรูปบัตรประชาชนและรูปคู่บัตรประชาชน', 'error');
+        return;
+      }
+      if (!m.phone || m.phone.replace(/\D/g, '').length < BLUEPRINT_LIMITS.phoneMin) {
+        showToast('สมาชิกคนนี้ยังไม่มีเบอร์โทรศัพท์ กรุณากดแก้ไขเพื่อใส่เบอร์โทรก่อนบันทึกบัตร', 'error');
+        return;
+      }
+      this.kycModalBusy = true;
+      this.onStateChange();
+      try {
+        const result = await saveMemberKycAdmin({
+          phone: m.phone,
+          customerName: m.displayName,
+          socialHandle: m.socialHandle,
+          idCardImage: nextIdCard,
+          selfieWithIdImage: nextSelfie,
+          memberUid: m.uid,
+        });
+        this.members = this.members.map((item) =>
+          item.uid === m.uid || item.uid === result.member.uid ? result.member : item,
+        );
+        this.kycModalMember = result.member;
+        this.kycModalRecord = {
+          id: result.phoneHash,
+          phoneHash: result.phoneHash,
+          phone: m.phone,
+          customerName: m.displayName,
+          socialHandle: m.socialHandle || '',
+          facebookHandle: '',
+          idCardImage: nextIdCard,
+          selfieWithIdImage: nextSelfie,
+          verifiedAtIso: result.verifiedAtIso,
+          updatedAt: result.verifiedAtIso,
+        };
+        this.kycDraftIdCard = '';
+        this.kycDraftSelfie = '';
+        showToast(`บันทึกรูปบัตรของคุณ ${m.displayName} เข้าคลังเรียบร้อยแล้ว`, 'success');
+      } catch (err) {
+        showToast(formatFriendlyError(err, 'บันทึกรูปบัตรไม่สำเร็จ'), 'error');
+      } finally {
+        this.kycModalBusy = false;
+        this.onStateChange();
+      }
+    });
+
+    root.querySelector('#ask-delete-member-kyc-btn')?.addEventListener('click', () => {
+      this.kycModalConfirmDelete = true;
+      this.onStateChange();
+    });
+
+    root.querySelector('#cancel-delete-member-kyc-btn')?.addEventListener('click', () => {
+      this.kycModalConfirmDelete = false;
+      this.onStateChange();
+    });
+
+    root.querySelector('#confirm-delete-member-kyc-btn')?.addEventListener('click', async () => {
+      const m = this.kycModalMember;
+      if (!m || this.kycModalBusy) return;
+      const target = this.kycModalRecord?.phoneHash || m.phoneHash || m.phone;
+      if (!target) {
+        showToast('ไม่พบข้อมูลเบอร์โทรสำหรับลบรูปบัตร', 'error');
+        return;
+      }
+      this.kycModalBusy = true;
+      this.onStateChange();
+      try {
+        await deleteMemberKycAdmin(target, m.uid);
+        this.members = this.members.map((item) =>
+          item.uid === m.uid ? { ...item, kycVerified: false, kycUpdatedAt: '' } : item,
+        );
+        this.kycModalMember = { ...m, kycVerified: false, kycUpdatedAt: '' };
+        this.kycModalRecord = null;
+        this.kycModalConfirmDelete = false;
+        this.kycDraftIdCard = '';
+        this.kycDraftSelfie = '';
+        showToast(`ลบรูปบัตรประชาชนของคุณ ${m.displayName} เรียบร้อยแล้ว`, 'success');
+      } catch (err) {
+        showToast(formatFriendlyError(err, 'ลบรูปบัตรไม่สำเร็จ'), 'error');
+      } finally {
+        this.kycModalBusy = false;
+        this.onStateChange();
+      }
     });
 
     // Quick fill birthday % promo
