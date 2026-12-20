@@ -1652,6 +1652,19 @@ export class CustomerController {
             </div>
 
             ${
+              pricing.remainingUnitsForRange === 0 || selectedCamLocked
+                ? `<div id="step2-shipping-conflict-alert" role="alert" class="rounded-2xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 space-y-1">
+                    <p>⚠️ ช่วงวันรับ-คืนที่เลือกซ้อนกับคิวอื่น${
+                      this.handoffMethod === 'shipping'
+                        ? ' (ส่งขนส่งต่างจังหวัดต้องเผื่อวันส่งก่อน 1 วันและวันส่งคืนกลับถึงร้าน +1 วัน)'
+                        : ''
+                    }</p>
+                    <p class="font-medium">กรุณากด “ย้อนกลับเลือกวัน/เวลา” หรือเปลี่ยนวิธีรับกล้องเป็นเรียก Grab / มารับเองค่ะ</p>
+                  </div>`
+                : ''
+            }
+
+            ${
               this.step2SubmitError
                 ? `<div id="step2-submit-alert" role="alert" class="rounded-2xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900">
                     ⚠️ ${escapeHtml(this.step2SubmitError)}
@@ -1663,7 +1676,7 @@ export class CustomerController {
               <button type="button" data-go-step="1" class="min-h-[48px] rounded-full border border-[#DFB9C7] bg-white px-6 py-3 text-sm font-semibold text-[#5A444E] hover:border-[#B9375E] touch-manipulation">
                 ‹ ย้อนกลับเลือกวัน/เวลา
               </button>
-              <button type="button" data-go-step="3" class="min-h-[50px] flex-1 sm:flex-initial rounded-full bg-[#B9375E] px-8 py-3.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] shadow-sm touch-manipulation cursor-pointer">
+              <button type="button" data-go-step="3" ${pricing.remainingUnitsForRange === 0 || selectedCamLocked ? 'disabled' : ''} class="min-h-[50px] flex-1 sm:flex-initial rounded-full bg-[#B9375E] px-8 py-3.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] disabled:opacity-45 disabled:cursor-not-allowed shadow-sm touch-manipulation cursor-pointer">
                 ถัดไป: ยืนยันบิล &amp; แนบสลิป →
               </button>
             </div>
@@ -1713,6 +1726,18 @@ export class CustomerController {
           </div>
         </div>
 
+        ${
+          typeof navigator !== 'undefined' &&
+          /Line\/|FBAN|FBAV|Instagram|TikTok|BytedanceWebview/i.test(navigator.userAgent || '')
+            ? `<div class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                <span><strong>เปิดจากในแอป (LINE/IG/TikTok):</strong> หากแนบรูปหรือกดยืนยันไม่ติด แนะนำกดคัดลอกลิงก์ไปเปิดใน <strong>Safari / Chrome</strong> ค่ะ</span>
+                <button type="button" id="copy-page-url-btn" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap touch-manipulation">
+                  คัดลอกลิงก์เว็บ
+                </button>
+              </div>`
+            : ''
+        }
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Left: Liability Gate + Document Uploads + Rules & Checkboxes -->
           <div class="lg:col-span-7 space-y-4">
@@ -1728,16 +1753,16 @@ export class CustomerController {
                 <li>• <strong class="text-[#23191E]">หากกล้องหรืออุปกรณ์เสียหาย ลูกค้าต้องรับผิดชอบชดใช้ค่าเสียหายทุกกรณี</strong></li>
                 <li>• <strong class="text-[#23191E]">เช็กสภาพกล้องก่อนใช้และหลังใช้ (ก่อนส่ง–หลังส่ง) ตลอดทุกคิว</strong></li>
               </ul>
-              <label class="flex items-start gap-2.5 cursor-pointer rounded-xl border ${this.damageLiabilityAccepted ? 'border-emerald-300 bg-white' : 'border-[#DFB9C7] bg-white'} p-3">
-                <input type="checkbox" name="damageLiabilityAccepted" ${this.damageLiabilityAccepted ? 'checked' : ''} required class="mt-0.5 accent-[#B9375E]" />
-                <span class="font-semibold text-[#23191E]">
+              <label class="flex items-start gap-3 cursor-pointer rounded-xl border ${this.damageLiabilityAccepted ? 'border-emerald-300 bg-white' : 'border-[#DFB9C7] bg-white'} p-3.5 touch-manipulation">
+                <input type="checkbox" name="damageLiabilityAccepted" ${this.damageLiabilityAccepted ? 'checked' : ''} required class="mt-0.5 h-5 w-5 shrink-0 accent-[#B9375E]" />
+                <span class="font-semibold text-[#23191E] leading-relaxed">
                   ฉันรับทราบและ<span class="text-[#B9375E]">ยินยอมชดใช้ค่าเสียหายในการเช่าทุกกรณีหากกล้องเสียหาย</span> รวมถึงยินยอมเช็กสภาพกล้องก่อน–หลังใช้ *
                 </span>
               </label>
             </div>
 
             <!-- Document Uploads (Returning Verified Customers Only Need Payment Slip) -->
-            <div class="space-y-2">
+            <div id="doc-uploads-section" class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-xs font-medium text-[#23191E]">
                   ${
@@ -1802,22 +1827,39 @@ export class CustomerController {
               </ol>
             </div>
 
-            <div class="space-y-2.5 text-xs text-[#4A353F]">
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" name="socialVerifiedAccepted" ${this.socialVerifiedAccepted ? 'checked' : ''} required class="mt-0.5 accent-[#B9375E]" />
-                <span>ยืนยันว่าชื่อบัญชี IG, Facebook และเบอร์ผู้ปกครอง 1 เบอร์ด้านบนเป็นข้อมูลจริงที่ตรวจสอบและติดต่อได้</span>
+            <div id="bottom-agreements-section" class="rounded-2xl border border-[#EBCBD6] bg-white p-3.5 sm:p-4 space-y-3 text-xs text-[#4A353F]">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#F2DCE4]">
+                <span class="font-semibold text-[#23191E]">ยืนยันข้อตกลงก่อนออกตั๋ว (4 ข้อ)</span>
+                <button
+                  type="button"
+                  id="accept-all-bottom-btn"
+                  class="rounded-full border border-[#B9375E]/50 bg-[#FFF5F8] px-3.5 py-1.5 text-[11px] font-semibold text-[#9E2B4D] hover:bg-[#B9375E] hover:text-white transition-colors touch-manipulation cursor-pointer"
+                >
+                  ${
+                    this.socialVerifiedAccepted &&
+                    this.lineContacted &&
+                    this.rulesAccepted &&
+                    this.pdpaConsentAccepted
+                      ? '✓ ติ๊กครบทั้ง 4 ข้อแล้ว'
+                      : 'ติ๊กยอมรับทั้ง 4 ข้อ'
+                  }
+                </button>
+              </div>
+              <label class="flex items-start gap-3 cursor-pointer touch-manipulation">
+                <input type="checkbox" name="socialVerifiedAccepted" ${this.socialVerifiedAccepted ? 'checked' : ''} required class="mt-0.5 h-5 w-5 shrink-0 accent-[#B9375E]" />
+                <span class="leading-relaxed">ยืนยันว่าชื่อบัญชี IG, Facebook และเบอร์ผู้ปกครอง 1 เบอร์ด้านบนเป็นข้อมูลจริงที่ตรวจสอบและติดต่อได้</span>
               </label>
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" name="lineContacted" ${this.lineContacted ? 'checked' : ''} required class="mt-0.5 accent-[#B9375E]" />
-                <span>ฉันพร้อมส่งตั๋วจองให้ร้านทาง LINE <strong class="text-[#9E2B4D]">${escapeHtml(settings.lineId)}</strong> หลังยืนยันตั๋ว</span>
+              <label class="flex items-start gap-3 cursor-pointer touch-manipulation">
+                <input type="checkbox" name="lineContacted" ${this.lineContacted ? 'checked' : ''} required class="mt-0.5 h-5 w-5 shrink-0 accent-[#B9375E]" />
+                <span class="leading-relaxed">ฉันพร้อมส่งตั๋วจองให้ร้านทาง LINE <strong class="text-[#9E2B4D]">${escapeHtml(settings.lineId)}</strong> หลังยืนยันตั๋ว</span>
               </label>
-              <label class="flex items-start gap-2.5 cursor-pointer">
-                <input type="checkbox" name="rulesAccepted" ${this.rulesAccepted ? 'checked' : ''} required class="mt-0.5 accent-[#B9375E]" />
-                <span>ฉันอ่านและยอมรับกฎในการเช่าของร้าน thebunny cammy ครบถ้วนแล้ว</span>
+              <label class="flex items-start gap-3 cursor-pointer touch-manipulation">
+                <input type="checkbox" name="rulesAccepted" ${this.rulesAccepted ? 'checked' : ''} required class="mt-0.5 h-5 w-5 shrink-0 accent-[#B9375E]" />
+                <span class="leading-relaxed">ฉันอ่านและยอมรับกฎในการเช่าของร้าน thebunny cammy ครบถ้วนแล้ว</span>
               </label>
-              <label class="flex items-start gap-2.5 cursor-pointer rounded-xl border border-[#EBCBD6] bg-[#FFF8FA] p-2.5">
-                <input type="checkbox" name="pdpaConsentAccepted" ${this.pdpaConsentAccepted ? 'checked' : ''} required class="mt-0.5 accent-[#B9375E]" />
-                <span><strong class="text-[#23191E]">PDPA Consent:</strong> ยินยอมให้ร้านใช้และเก็บภาพถ่ายบัตรประชาชนไว้เฉพาะในระบบแอดมินที่ปลอดภัยเพื่อยืนยันตัวตนในการเช่ากล้อง (ครั้งถัดไปไม่ต้องส่งซ้ำ) และแจ้งขอลบได้ทุกเมื่อทาง LINE ร้าน</span>
+              <label class="flex items-start gap-3 cursor-pointer rounded-xl border border-[#EBCBD6] bg-[#FFF8FA] p-2.5 touch-manipulation">
+                <input type="checkbox" name="pdpaConsentAccepted" ${this.pdpaConsentAccepted ? 'checked' : ''} required class="mt-0.5 h-5 w-5 shrink-0 accent-[#B9375E]" />
+                <span class="leading-relaxed"><strong class="text-[#23191E]">PDPA Consent:</strong> ยินยอมให้ร้านใช้และเก็บภาพถ่ายบัตรประชาชนไว้เฉพาะในระบบแอดมินที่ปลอดภัยเพื่อยืนยันตัวตนในการเช่ากล้อง (ครั้งถัดไปไม่ต้องส่งซ้ำ) และแจ้งขอลบได้ทุกเมื่อทาง LINE ร้าน</span>
               </label>
             </div>
           </div>
@@ -2815,7 +2857,7 @@ export class CustomerController {
                 </div>
 
                 <label class="relative overflow-hidden touch-manipulation flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DFB9C7] bg-[#FFFDFD] p-5 text-center cursor-pointer hover:border-[#B9375E] transition-colors ${this.isUploadingCondPhoto ? 'opacity-60 pointer-events-none' : ''}">
-                  <input id="cond-portal-file-input" type="file" accept="image/*" ${this.isUploadingCondPhoto ? 'disabled' : ''} class="sr-only" />
+                  <input id="cond-portal-file-input" type="file" accept="image/*" ${this.isUploadingCondPhoto ? 'disabled' : ''} class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0" />
                   <span class="text-sm font-semibold text-[#B9375E]">
                     ${this.isUploadingCondPhoto ? 'กำลังประทับเวลา & อัปโหลดรูป...' : `+ แตะเพื่อถ่ายหรือเลือกรูป (${this.condKind === 'pickup' ? 'ก่อนใช้ / ก่อนส่ง' : 'หลังใช้ / หลังส่ง'})`}
                   </span>
@@ -3609,12 +3651,12 @@ export class CustomerController {
       <label class="relative overflow-hidden touch-manipulation flex flex-col items-center justify-center rounded-2xl border-2 border-dashed ${
         dataUrl ? 'border-[#B9375E] bg-[#FFF5F8]' : 'border-[#DFB9C7] bg-[#FFFDFD]'
       } p-3 text-center cursor-pointer hover:border-[#B9375E] transition-colors">
-        <input type="file" accept="image/*" data-upload-doc="${key}" ${locked ? 'disabled' : ''} class="sr-only" />
+        <input type="file" accept="image/*" data-upload-doc="${key}" ${locked ? 'disabled' : ''} class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0" />
         ${
           dataUrl
-            ? `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(label)}" class="h-20 w-full rounded-xl object-cover mb-2" />
-               <span class="text-[11px] font-semibold text-[#9E2B4D]">อัปโหลดแล้ว (เปลี่ยนรูป)</span>`
-            : `<div class="h-20 flex flex-col items-center justify-center text-[#6E5660] space-y-1">
+            ? `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(label)}" class="h-20 w-full rounded-xl object-cover mb-2 pointer-events-none" />
+               <span class="text-[11px] font-semibold text-[#9E2B4D] pointer-events-none">อัปโหลดแล้ว (เปลี่ยนรูป)</span>`
+            : `<div class="h-20 flex flex-col items-center justify-center text-[#6E5660] space-y-1 pointer-events-none">
                  <span class="text-lg font-bold text-[#B9375E]">+</span>
                  <span class="text-[11px] leading-tight">${escapeHtml(label)}</span>
                </div>`
@@ -3722,7 +3764,18 @@ export class CustomerController {
                 this.isReusingSavedKyc() ? 'แนบสลิปโอนเงิน' : 'แนบรูป 3 ใบ'
               } และติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย</p>`
             : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอก/แนบให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
-               <ul class="list-disc pl-4 space-y-0.5">${missingItems.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`
+               <ul class="space-y-1">${missingItems
+                 .map((m) => {
+                   const target = m.includes('ความเสียหาย')
+                     ? '#damage-liability-gate-box'
+                     : m.includes('แนบ')
+                       ? '#doc-uploads-section'
+                       : m.includes('4 ช่อง')
+                         ? '#bottom-agreements-section'
+                         : 'step2';
+                   return `<li><button type="button" data-jump-missing="${target}" class="text-left underline decoration-[#B9375E]/50 underline-offset-2 hover:text-[#B9375E] touch-manipulation">• ${escapeHtml(m)}</button></li>`;
+                 })
+                 .join('')}</ul>`
         }
       </div>
     `;
@@ -4284,8 +4337,13 @@ export class CustomerController {
           }
           const pricingCheck = this.computePricing(cam, this.loyaltySummary, settings);
           if (isCameraLockedUntilReturned(cam, this.getSlots()) || pricingCheck.remainingUnitsForRange === 0) {
-            showToast('กล้องหรือช่วงวันและเวลาที่เลือกคิวเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่น', 'warning');
-            this.bookingStep = 1;
+            const conflictMsg =
+              this.handoffMethod === 'shipping' && targetStep === 3
+                ? 'ช่วงวันส่งต่างจังหวัดซ้อนกับคิวอื่น (ต้องเผื่อวันส่งก่อน 1 วัน และวันคืน +1 วัน) กรุณาเปลี่ยนวันหรือเลือก Grab/รับเองค่ะ'
+                : 'กล้องหรือช่วงวันและเวลาที่เลือกคิวเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่น';
+            this.step2SubmitError = conflictMsg;
+            showToast(conflictMsg, 'warning');
+            this.bookingStep = targetStep === 3 && this.handoffMethod === 'shipping' ? 2 : 1;
             this.onStateChange();
             return;
           }
@@ -4850,6 +4908,35 @@ export class CustomerController {
       formEl.querySelector<HTMLInputElement>('[name="pdpaConsentAccepted"]')?.addEventListener('change', (e) => {
         this.pdpaConsentAccepted = (e.currentTarget as HTMLInputElement).checked;
         this.refreshStep2ChecklistDom(root);
+      });
+      formEl.querySelector<HTMLButtonElement>('#accept-all-bottom-btn')?.addEventListener('click', () => {
+        this.syncStep3FormFields(root);
+        this.socialVerifiedAccepted = true;
+        this.lineContacted = true;
+        this.rulesAccepted = true;
+        this.pdpaConsentAccepted = true;
+        this.step2SubmitError = '';
+        this.onStateChange();
+      });
+      root.querySelector('#copy-page-url-btn')?.addEventListener('click', () => {
+        void copySafe(window.location.href, 'คัดลอกลิงก์แล้ว กรุณาเปิดใน Safari หรือ Chrome ค่ะ');
+      });
+      root.querySelector('#step2-checklist-container')?.addEventListener('click', (ev) => {
+        const jumpBtn = (ev.target as HTMLElement | null)?.closest('[data-jump-missing]') as HTMLElement | null;
+        if (!jumpBtn) return;
+        const target = jumpBtn.dataset.jumpMissing || '';
+        if (target === 'step2') {
+          this.syncStep3FormFields(root);
+          this.bookingStep = 2;
+          this.onStateChange();
+          return;
+        }
+        const el = root.querySelector(target) as HTMLElement | null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.add('ring-4', 'ring-[#B9375E]/35');
+          setTimeout(() => el.classList.remove('ring-4', 'ring-[#B9375E]/35'), 1600);
+        }
       });
 
       formEl.addEventListener('submit', (e) => {

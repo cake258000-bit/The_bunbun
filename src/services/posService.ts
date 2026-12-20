@@ -206,6 +206,16 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export async function sha256Hex(raw: string): Promise<string> {
   const normalized = String(raw || '');
   if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
@@ -652,7 +662,13 @@ async function loadImageElement(file: File, timeoutMs = 12000): Promise<HTMLImag
     const dataUrl = await readFileAsDataUrl(file, perAttemptMs);
     return await loadImageFromSrc(dataUrl, perAttemptMs);
   } catch {
-    throw new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาแคปหน้าจอรูปแล้วเลือกใหม่อีกครั้งค่ะ');
+    const isHeic =
+      /heic|heif/i.test(file.type || '') || /\.(heic|heif)$/i.test(file.name || '');
+    throw new Error(
+      isHeic
+        ? 'มือถือส่งไฟล์รูป HEIC ซึ่งเบราว์เซอร์นี้อ่านตรงๆ ไม่ได้ กรุณาแคปหน้าจอรูปภาพ (Screenshot) แล้วแนบใหม่ค่ะ'
+        : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาแคปหน้าจอรูปแล้วเลือกใหม่อีกครั้งค่ะ',
+    );
   }
 }
 
@@ -800,7 +816,8 @@ export async function compressImageToDataUrl(
         return out;
       }
       if (attempt === 5) {
-        if (out.length <= BLUEPRINT_LIMITS.imageDataMax) {
+        const safeCap = maxDataUrlLen <= 100000 ? 240000 : BLUEPRINT_LIMITS.imageDataMax;
+        if (out.length <= safeCap) {
           return out;
         }
         throw new Error('ไฟล์รูปภาพมีขนาดใหญ่เกินไป กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
@@ -1533,7 +1550,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     let cam: CameraItem;
     let rawCamActive = true;
     try {
-      const camSnap = await getDoc(doc(db, 'cameras', input.cameraId));
+      const camSnap = await withTimeout(
+        getDoc(doc(db, 'cameras', input.cameraId)),
+        15000,
+        'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
+      );
       if (!camSnap.exists()) {
         throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
       }
@@ -1541,7 +1562,14 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       rawCamActive = rawCamData.isActive === true;
       cam = normalizeCameraFromCloud({ ...(rawCamData as CameraItem), id: camSnap.id });
     } catch (err) {
-      if (err instanceof Error && (err.message.includes('Cloud') || err.message.includes('รุ่นกล้องนี้'))) throw err;
+      if (
+        err instanceof Error &&
+        (err.message.includes('Cloud') ||
+          err.message.includes('รุ่นกล้องนี้') ||
+          err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า'))
+      ) {
+        throw err;
+      }
       handleFirestoreError(err, OperationType.GET, `cameras/${input.cameraId}`);
     }
 
@@ -1555,14 +1583,21 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
 
     let camSlots: AvailabilitySlot[] = [];
     try {
-      const slotSnap = await getDocs(
-        query(collection(db, 'availability'), where('cameraId', '==', cam.id), limit(300)),
+      const slotSnap = await withTimeout(
+        getDocs(
+          query(collection(db, 'availability'), where('cameraId', '==', cam.id), limit(300)),
+        ),
+        15000,
+        'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
       );
       camSlots = slotSnap.docs.map((d) => {
         const s = d.data() as AvailabilitySlot;
         return { ...s, id: d.id, createdAt: tsToIso(s.createdAt) };
       });
     } catch (err) {
+      if (err instanceof Error && err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
+        throw err;
+      }
       handleFirestoreError(err, OperationType.LIST, 'availability');
     }
 
@@ -1574,16 +1609,27 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       cameras: [cam],
     });
 
-    const settings = await fetchStoreSettingsOnce();
+    const settings = await withTimeout(
+      fetchStoreSettingsOnce(),
+      12000,
+      'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
+    );
 
     let loyaltyPass: LoyaltyPass | null = null;
     if ((input.pointsToRedeem || 0) > 0 || input.useFreeSixth || input.reuseSavedKyc) {
       try {
-        const lpSnap = await getDoc(doc(db, 'loyalty_passes', phoneHash));
+        const lpSnap = await withTimeout(
+          getDoc(doc(db, 'loyalty_passes', phoneHash)),
+          12000,
+          'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
+        );
         if (lpSnap.exists()) {
           loyaltyPass = lpSnap.data() as LoyaltyPass;
         }
       } catch (err) {
+        if (err instanceof Error && err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.GET, `loyalty_passes/${phoneHash}`);
       }
     }
@@ -1619,7 +1665,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     let appliedPromoCode = '';
     if (input.promoCode && input.promoCode.trim()) {
       try {
-        const promoCheck = await validatePromoCodePublic(input.promoCode);
+        const promoCheck = await withTimeout(
+          validatePromoCodePublic(input.promoCode),
+          10000,
+          'promo timeout',
+        );
         if (promoCheck.valid) {
           const rem = Math.max(0, rentalSubtotal - freeSixthDiscount - pointsDiscount);
           promoDiscount = computePromoDiscount(
@@ -1657,6 +1707,10 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     }
     if (!canReuseSavedKyc && (!isValidDocImg(cleanIdCard) || !isValidDocImg(cleanSelfie))) {
       throw new Error('ไม่พบประวัติยืนยันบัตรสำหรับเบอร์นี้ กรุณาอัปโหลดรูปบัตรประชาชนและรูปคู่บัตรค่ะ');
+    }
+    const totalImgChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
+    if (totalImgChars > 820000) {
+      throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
     }
     const kycReusedFlag = canReuseSavedKyc && !hasBothKycUploads;
 
@@ -1756,9 +1810,16 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       const batch = writeBatch(db);
       batch.set(doc(db, 'bookings', bookingId), firestoreBookingDoc);
       batch.set(doc(db, 'availability', slotId), firestoreSlotDoc);
-      await batch.commit();
+      await withTimeout(
+        batch.commit(),
+        25000,
+        'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
+      );
     } catch (err) {
       const rawMsg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+      if (rawMsg.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
+        throw err;
+      }
       if (rawMsg.includes('resource-exhausted') || rawMsg.includes('quota')) {
         throw new Error('ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ');
       }
@@ -1792,9 +1853,27 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
             throw new Error('ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ');
           }
           const totalDocChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
-          if (totalDocChars > 900000) {
+          if (totalDocChars > 820000) {
             throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
           }
+          console.error('Booking permission-denied diag:', {
+            bookingId,
+            cameraId: cam.id,
+            dateKey: input.dateKey,
+            durationCount: firestoreBookingDoc.durationCount,
+            extraBatteries: firestoreBookingDoc.extraBatteries,
+            handoffMethod: input.handoffMethod,
+            kycReusedFlag,
+            pointsRedeemed: safePointsRedeemed,
+            usedFreeSixth: Boolean(canUseFreeSixth),
+            phoneLen: cleanPhone.length,
+            guardianLen: cleanGuardian.length,
+            socialLen: safeSocialHandle.length,
+            fbLen: safeFacebookHandle.length,
+            addrLen: String(firestoreBookingDoc.customerAddress || '').length,
+            imgLens: [cleanIdCard.length, cleanSelfie.length, cleanSlip.length],
+            totalDocChars,
+          });
         } catch (diagErr) {
           if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
             throw diagErr;
