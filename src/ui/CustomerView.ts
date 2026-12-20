@@ -103,8 +103,9 @@ export class CustomerController {
   private condPhotoStatusMsg = '';
   private isUploadingCondPhoto = false;
 
-  // Simplified 2-step ticket wizard
-  private bookingStep: 1 | 2 = 1;
+  // Clear 3-step booking wizard (separates dates, pickup/info, and bill confirmation)
+  private bookingStep: 1 | 2 | 3 = 1;
+  private ticketModalTab: 'bill' | 'pickup' | 'photos' = 'bill';
   private handoffMethod: 'grab' | 'pickup' | 'shipping' = 'grab';
 
   // Modals & Interactive Guide State
@@ -158,8 +159,12 @@ export class CustomerController {
     private onOptimisticSlotAdded?: (slot: PublicAvailabilitySlot) => void,
   ) {}
 
+  private isFormStep(): boolean {
+    return this.bookingStep === 2 || this.bookingStep === 3;
+  }
+
   syncActiveFormState(root: HTMLElement): void {
-    if (this.bookingStep === 2) {
+    if (this.isFormStep()) {
       this.syncStep3FormFields(root);
     }
   }
@@ -168,7 +173,7 @@ export class CustomerController {
     return (
       this.isSubmitting ||
       this.isUploadingDocCount > 0 ||
-      this.bookingStep === 2 ||
+      this.isFormStep() ||
       this.handoffModalOpen
     );
   }
@@ -241,7 +246,7 @@ export class CustomerController {
       if (summary.found && !this.loyaltySummary) {
         this.loyaltySummary = summary;
       }
-      if (this.bookingStep === 2 && this.phoneKycVerified !== prevVerified) {
+      if (this.isFormStep() && this.phoneKycVerified !== prevVerified) {
         this.onStateChange();
       }
     } catch {
@@ -659,14 +664,15 @@ export class CustomerController {
   }
 
   private renderStepperBar(): string {
-    const steps: { step: 1 | 2; label: string }[] = [
-      { step: 1, label: '1. เลือกรุ่น · วัน & เวลา' },
-      { step: 2, label: '2. กรอกข้อมูล · สแกนจ่าย & ออกตั๋ว' },
+    const steps: { step: 1 | 2 | 3; label: string; shortLabel: string }[] = [
+      { step: 1, label: '1. เลือกกล้อง · วันเวลา', shortLabel: '1. เลือกคิว' },
+      { step: 2, label: '2. ข้อมูล · วิธีรับกล้อง', shortLabel: '2. รับกล้อง' },
+      { step: 3, label: '3. ยืนยันบิล · แนบสลิป', shortLabel: '3. ยืนยันบิล' },
     ];
 
     return `
-      <div class="mx-auto max-w-xl px-2 py-2">
-        <div class="grid grid-cols-2 gap-3">
+      <div class="mx-auto max-w-3xl px-1 sm:px-2 py-2">
+        <div class="grid grid-cols-3 gap-2 sm:gap-3">
           ${steps
             .map((s) => {
               const isDone = s.step < this.bookingStep;
@@ -675,7 +681,7 @@ export class CustomerController {
                 <button
                   type="button"
                   data-go-step="${s.step}"
-                  class="flex items-center justify-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition-all focus:outline-none ${
+                  class="flex items-center justify-center gap-1.5 sm:gap-2.5 rounded-2xl border px-2 sm:px-3.5 py-2.5 text-center sm:text-left transition-all focus:outline-none touch-manipulation ${
                     isCurrent
                       ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
                       : isDone
@@ -692,8 +698,11 @@ export class CustomerController {
                   }">
                     ${isDone ? '✓' : s.step}
                   </span>
-                  <span class="text-xs sm:text-sm font-semibold leading-tight">
+                  <span class="hidden sm:inline text-xs font-semibold leading-tight">
                     ${s.label}
+                  </span>
+                  <span class="sm:hidden text-[11px] font-semibold leading-tight">
+                    ${s.shortLabel}
                   </span>
                 </button>
               `;
@@ -1492,93 +1501,93 @@ export class CustomerController {
       `;
     }
 
-    // Step 2 (Consolidated): Customer Info + 3 Docs + Scan-to-Pay QR + Inline Summary + Final Ticket Submit
-    return `
-      <form id="customer-booking-form" novalidate class="space-y-6">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#F2DCE4] pb-4">
-          <div class="flex items-center gap-3">
+    // Step 2: Dedicated Customer Info & Camera Pickup / Handoff Page
+    if (this.bookingStep === 2) {
+      return `
+        <form id="customer-booking-form" novalidate class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#F2DCE4] pb-4">
+            <div class="flex items-center gap-3">
+              ${
+                getCameraDisplayImage(selectedCam)
+                  ? `<img src="${escapeHtml(getCameraDisplayImage(selectedCam))}" alt="${escapeHtml(selectedCam.name)}" referrerPolicy="no-referrer" class="h-14 w-[82px] rounded-xl object-contain border border-[#EBCBD6] bg-[#FAF2F5] shrink-0" />`
+                  : `<div class="h-14 w-[82px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(selectedCam, { hint: 'รอรูป' })}</div>`
+              }
+              <div>
+                <h3 class="font-display text-lg sm:text-xl font-semibold text-[#23191E]">2. ข้อมูลผู้เช่า &amp; วิธีรับกล้อง</h3>
+                <p class="text-xs text-[#6E5660] mt-0.5">${escapeHtml(selectedCam.name)} · ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'} · กรอกให้ครบแล้วไปหน้ายืนยันบิลต่อ</p>
+              </div>
+            </div>
+            <button type="button" data-go-step="1" class="rounded-full border border-[#DFB9C7] bg-white px-4 py-2 text-xs font-semibold text-[#9E2B4D] hover:border-[#B9375E]">
+              ‹ แก้ไขรุ่น &amp; วันเวลา
+            </button>
+          </div>
+
+          <!-- Pickup & Return Schedule Reminder Banner -->
+          <div class="rounded-2xl border border-[#DFB9C7] bg-[#FFF5F8] overflow-hidden">
+            <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EBCBD6]">
+              <div class="px-5 py-3.5 space-y-0.5">
+                <p class="text-xs font-semibold text-[#9E2B4D]">รับกล้อง (${escapeHtml(selectedCam.name)} · ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'})</p>
+                <p class="font-display text-lg sm:text-xl font-bold text-[#23191E]">${escapeHtml(pickupDateInfo.fullText)} <span class="text-[#B9375E] font-extrabold tabular-nums">· ${escapeHtml(startHourText)} น.</span></p>
+              </div>
+              <div class="px-5 py-3.5 space-y-0.5">
+                <p class="text-xs font-semibold text-[#9E2B4D]">กำหนดคืนกล้อง</p>
+                <p class="font-display text-lg sm:text-xl font-bold text-[#23191E]">${escapeHtml(returnDateInfo.fullText)} <span class="text-[#B9375E] font-extrabold tabular-nums">· ${escapeHtml(pricing.returnHourLabel)} น.</span></p>
+              </div>
+            </div>
             ${
-              getCameraDisplayImage(selectedCam)
-                ? `<img src="${escapeHtml(getCameraDisplayImage(selectedCam))}" alt="${escapeHtml(selectedCam.name)}" referrerPolicy="no-referrer" class="h-14 w-[82px] rounded-xl object-contain border border-[#EBCBD6] bg-[#FAF2F5] shrink-0" />`
-                : `<div class="h-14 w-[82px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(selectedCam, { hint: 'รอรูป' })}</div>`
+              this.handoffMethod === 'shipping'
+                ? `<div class="border-t border-[#EBCBD6] bg-white/85 px-5 py-2.5 text-xs font-medium text-[#9E2B4D] tabular-nums space-y-1">
+                    <p>ไทม์ไลน์ส่งต่างจังหวัด (+${formatTHB(pricing.shippingFee)}): ร้านส่งให้ <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.shipOutDateKey).compactText)}</strong> (ถึง <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.receiveDateKey).compactText)}</strong>) · ส่งคืน <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.returnShipDateKey).compactText)}</strong> (ของถึงร้าน <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.storeArriveDateKey).compactText)}</strong>)</p>
+                    <p class="font-semibold text-[#B9375E]">⚠️ ${escapeHtml(PROVINCIAL_RETURN_CUTOFF_RULE)}</p>
+                  </div>`
+                : ''
             }
-            <div>
-              <h3 class="font-display text-lg sm:text-xl font-semibold text-[#23191E]">2. กรอกข้อมูลผู้เช่า · สแกนจ่าย &amp; ออกตั๋ว</h3>
-              <p class="text-xs text-[#6E5660] mt-0.5">${escapeHtml(selectedCam.name)} · ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'} · เอกสารเก็บเป็นความลับเฉพาะร้านเท่านั้น</p>
-            </div>
           </div>
-          <button type="button" data-go-step="1" class="rounded-full border border-[#DFB9C7] bg-white px-4 py-2 text-xs font-semibold text-[#9E2B4D] hover:border-[#B9375E]">
-            ‹ ย้อนกลับแก้ไขรุ่น &amp; เวลา
-          </button>
-        </div>
 
-        <!-- Pickup & Return Schedule Reminder Banner -->
-        <div class="rounded-2xl border border-[#DFB9C7] bg-[#FFF5F8] overflow-hidden">
-          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EBCBD6]">
-            <div class="px-5 py-3.5 space-y-0.5">
-              <p class="text-xs font-semibold text-[#9E2B4D]">รับกล้อง (${escapeHtml(selectedCam.name)} · ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'})</p>
-              <p class="font-display text-lg sm:text-xl font-bold text-[#23191E]">${escapeHtml(pickupDateInfo.fullText)} <span class="text-[#B9375E] font-extrabold tabular-nums">· ${escapeHtml(startHourText)} น.</span></p>
-            </div>
-            <div class="px-5 py-3.5 space-y-0.5">
-              <p class="text-xs font-semibold text-[#9E2B4D]">กำหนดคืนกล้อง</p>
-              <p class="font-display text-lg sm:text-xl font-bold text-[#23191E]">${escapeHtml(returnDateInfo.fullText)} <span class="text-[#B9375E] font-extrabold tabular-nums">· ${escapeHtml(pricing.returnHourLabel)} น.</span></p>
-            </div>
-          </div>
-          ${
-            this.handoffMethod === 'shipping'
-              ? `<div class="border-t border-[#EBCBD6] bg-white/85 px-5 py-2.5 text-xs font-medium text-[#9E2B4D] tabular-nums space-y-1">
-                  <p>ไทม์ไลน์ส่งต่างจังหวัด (+${formatTHB(pricing.shippingFee)}): ร้านส่งให้ <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.shipOutDateKey).compactText)}</strong> (ถึง <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.receiveDateKey).compactText)}</strong>) · ส่งคืน <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.returnShipDateKey).compactText)}</strong> (ของถึงร้าน <strong>${escapeHtml(formatThaiBookingDate(pricing.shippingTransit.storeArriveDateKey).compactText)}</strong>)</p>
-                  <p class="font-semibold text-[#B9375E]">⚠️ ${escapeHtml(PROVINCIAL_RETURN_CUTOFF_RULE)}</p>
-                </div>`
-              : ''
-          }
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <!-- Left: Handoff + Customer Info + 3 Docs + Rules -->
-          <div class="lg:col-span-7 space-y-4">
-            <div class="rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA] p-3.5 space-y-2.5">
+          <div class="mx-auto max-w-3xl space-y-5">
+            <!-- Section A: Handoff / Pickup Method -->
+            <div class="rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA] p-4 sm:p-5 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span class="font-semibold text-[#23191E]">วิธีรับ-ส่งกล้อง (เลือกได้ตามสะดวก)</span>
-                <span class="text-[#9E2B4D] tabular-nums">
+                <span class="font-display text-base font-bold text-[#23191E]">เลือกวิธีรับ-ส่งกล้อง</span>
+                <span class="font-semibold text-[#9E2B4D] tabular-nums">
                   ${
                     this.handoffMethod === 'shipping'
                       ? `ต่างจังหวัด: ค่าส่ง +${formatTHB(pricing.provincialShippingFee)}`
                       : this.handoffMethod === 'pickup'
-                        ? 'มารับเองฟรีตามหมุด Google Maps'
+                        ? 'มารับเองฟรีที่ร้าน'
                         : 'โคราช: เรียก Grab มารับ-ส่ง'
                   }
                 </span>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                <button type="button" data-choose-booking-handoff="grab" class="rounded-xl border px-3 py-2 text-left transition-colors ${
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <button type="button" data-choose-booking-handoff="grab" class="rounded-xl border px-3.5 py-3 text-left transition-colors ${
                   this.handoffMethod === 'grab'
-                    ? 'border-[#B9375E] bg-white font-semibold text-[#23191E] ring-1 ring-[#B9375E]/30'
+                    ? 'border-[#B9375E] bg-white font-semibold text-[#23191E] ring-2 ring-[#B9375E]/25'
                     : 'border-[#DFB9C7] bg-white/80 text-[#5A444E] hover:border-[#B9375E]'
                 }">
-                  <div>เรียก Grab (โคราช)</div>
-                  <div class="text-[11px] text-[#6E5660]">จ่ายค่าส่งกับไรเดอร์</div>
+                  <div class="text-sm font-semibold">เรียก Grab (โคราช)</div>
+                  <div class="text-[11px] text-[#6E5660] mt-0.5">จ่ายค่าส่งกับไรเดอร์</div>
                 </button>
-                <button type="button" data-choose-booking-handoff="pickup" class="rounded-xl border px-3 py-2 text-left transition-colors ${
+                <button type="button" data-choose-booking-handoff="pickup" class="rounded-xl border px-3.5 py-3 text-left transition-colors ${
                   this.handoffMethod === 'pickup'
-                    ? 'border-[#B9375E] bg-white font-semibold text-[#23191E] ring-1 ring-[#B9375E]/30'
+                    ? 'border-[#B9375E] bg-white font-semibold text-[#23191E] ring-2 ring-[#B9375E]/25'
                     : 'border-[#DFB9C7] bg-white/80 text-[#5A444E] hover:border-[#B9375E]'
                 }">
-                  <div>มารับเอง (โคราช)</div>
-                  <div class="text-[11px] text-emerald-700">ฟรีค่าส่ง · มีแผนที่</div>
+                  <div class="text-sm font-semibold">มารับเอง (โคราช)</div>
+                  <div class="text-[11px] text-emerald-700 mt-0.5">ฟรีค่าส่ง · มีแผนที่</div>
                 </button>
-                <button type="button" data-choose-booking-handoff="shipping" class="rounded-xl border px-3 py-2 text-left transition-colors ${
+                <button type="button" data-choose-booking-handoff="shipping" class="rounded-xl border px-3.5 py-3 text-left transition-colors ${
                   this.handoffMethod === 'shipping'
-                    ? 'border-[#B9375E] bg-white font-semibold text-[#23191E] ring-1 ring-[#B9375E]/30'
+                    ? 'border-[#B9375E] bg-white font-semibold text-[#23191E] ring-2 ring-[#B9375E]/25'
                     : 'border-[#DFB9C7] bg-white/80 text-[#5A444E] hover:border-[#B9375E]'
                 }">
-                  <div>ส่งขนส่งต่างจังหวัด</div>
-                  <div class="text-[11px] font-semibold text-[#B9375E] tabular-nums">
+                  <div class="text-sm font-semibold">ส่งขนส่งต่างจังหวัด</div>
+                  <div class="text-[11px] font-semibold text-[#B9375E] tabular-nums mt-0.5">
                     +${formatTHB(pricing.provincialShippingFee)} (ส่งก่อน 1 วัน)
                   </div>
                 </button>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F2DCE4] bg-white px-3 py-2 text-[11px]">
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F2DCE4] bg-white px-3.5 py-2.5 text-xs">
                 <span class="text-[#5A444E]">รับกล้องเองฟรี: <strong class="text-[#23191E]">บ้านเลขที่ 90/1</strong> ตรงข้ามร้านเคบับ</span>
                 <div class="flex flex-wrap items-center gap-3">
                   <button type="button" data-open-pickup-map="1" class="font-semibold text-[#9E2B4D] underline underline-offset-2 hover:text-[#23191E] whitespace-nowrap">
@@ -1591,53 +1600,122 @@ export class CustomerController {
               </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label class="block text-xs text-[#6E5660] mb-1">${this.handoffMethod === 'shipping' ? 'ชื่อ-นามสกุลผู้รับ *' : 'ชื่อ-นามสกุล (ตรงบัตร) *'}</label>
-                <input type="text" name="customerName" required value="${escapeHtml(effectiveName)}" placeholder="เช่น นภัสสร ใจดี" class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]" />
-              </div>
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-1">
-                  <label class="block text-xs text-[#6E5660]">เบอร์โทรติดต่อ *</label>
-                  <button type="button" id="step3-quick-phone-btn" class="text-[11px] font-semibold text-[#B9375E] underline underline-offset-2 hover:text-[#23191E]">เช็กแต้ม</button>
+            <!-- Section B: Customer Details -->
+            <div class="rounded-2xl border border-[#EBCBD6] bg-white p-4 sm:p-5 space-y-4">
+              <p class="font-display text-base font-bold text-[#23191E]">ข้อมูลผู้เช่า</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label class="block text-xs text-[#6E5660] mb-1">${this.handoffMethod === 'shipping' ? 'ชื่อ-นามสกุลผู้รับ *' : 'ชื่อ-นามสกุล (ตรงบัตร) *'}</label>
+                  <input type="text" name="customerName" required value="${escapeHtml(effectiveName)}" placeholder="เช่น นภัสสร ใจดี" class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]" />
                 </div>
-                <input type="tel" name="phone" required minlength="8" maxlength="20" value="${escapeHtml(effectivePhone)}" placeholder="08x-xxx-xxxx" class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E] tabular-nums" />
+                <div>
+                  <div class="flex items-center justify-between gap-2 mb-1">
+                    <label class="block text-xs text-[#6E5660]">เบอร์โทรติดต่อ *</label>
+                    <button type="button" id="step3-quick-phone-btn" class="text-[11px] font-semibold text-[#B9375E] underline underline-offset-2 hover:text-[#23191E]">เช็กแต้ม</button>
+                  </div>
+                  <input type="tel" name="phone" required minlength="8" maxlength="20" value="${escapeHtml(effectivePhone)}" placeholder="08x-xxx-xxxx" class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E] tabular-nums" />
+                </div>
+                <div>
+                  <label class="block text-xs text-[#9E2B4D] font-semibold mb-1">เบอร์ผู้ปกครอง 1 เบอร์ *</label>
+                  <input type="tel" name="guardianPhone" required minlength="8" maxlength="20" value="${escapeHtml(this.guardianPhone)}" placeholder="เบอร์ผู้ปกครอง 08x-xxx-xxxx" class="w-full min-h-[44px] rounded-xl border border-[#B9375E]/50 bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E] tabular-nums" />
+                </div>
               </div>
+
               <div>
-                <label class="block text-xs text-[#9E2B4D] font-semibold mb-1">เบอร์ผู้ปกครอง 1 เบอร์ *</label>
-                <input type="tel" name="guardianPhone" required minlength="8" maxlength="20" value="${escapeHtml(this.guardianPhone)}" placeholder="เบอร์ผู้ปกครอง 08x-xxx-xxxx" class="w-full min-h-[44px] rounded-xl border border-[#B9375E]/50 bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E] tabular-nums" />
+                <label class="block text-xs text-[#6E5660] mb-1">${
+                  this.handoffMethod === 'shipping'
+                    ? 'ที่อยู่จัดส่งพัสดุต่างจังหวัด (บ้านเลขที่ / ซอย / ถนน / ตำบล / อำเภอ / จังหวัด / รหัสไปรษณีย์) *'
+                    : this.handoffMethod === 'pickup'
+                      ? 'หมายเหตุ / จุดนัดรับกล้องเอง (โคราช — เว้นว่างได้)'
+                      : 'จุดรับ-ส่ง Grab / ที่อยู่ปัจจุบัน (โคราช) *'
+                }</label>
+                <textarea name="customerAddress" ${this.handoffMethod === 'pickup' ? '' : 'required'} minlength="${this.handoffMethod === 'shipping' ? '10' : this.handoffMethod === 'pickup' ? '0' : '2'}" maxlength="300" rows="${this.handoffMethod === 'shipping' ? '3' : '2'}" placeholder="${
+                  this.handoffMethod === 'shipping'
+                    ? 'เช่น 99/12 ถ.นิมมานเหมินท์ ต.สุเทพ อ.เมือง จ.เชียงใหม่ 50200 (ระบุจังหวัดและรหัสไปรษณีย์ให้ครบถ้วน)'
+                    : this.handoffMethod === 'pickup'
+                      ? 'มารับเองที่บ้านเลขที่ 90/1 ตรงข้ามร้านเคบับ (กรอกเวลาหรือหมายเหตุเพิ่มเติมได้ หรือเว้นว่างไว้เลย)'
+                      : 'บ้านเลขที่ / หอพัก / คอนโด / จุดปักหมุด Grab ในตัวเมืองโคราช...'
+                }" class="w-full rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]">${escapeHtml(this.customerAddress)}</textarea>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <input type="hidden" name="socialPlatform" value="IG" />
+                <div>
+                  <label class="block text-xs text-[#9E2B4D] font-semibold mb-1">ชื่อบัญชี / ลิงก์ Instagram (IG) *</label>
+                  <input type="text" name="socialHandle" required value="${escapeHtml(this.socialHandle)}" placeholder="เช่น @your_ig หรือ instagram.com/..." class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]" />
+                </div>
+                <div>
+                  <label class="block text-xs text-[#9E2B4D] font-semibold mb-1">ชื่อบัญชี / ลิงก์ Facebook *</label>
+                  <input type="text" name="facebookHandle" required value="${escapeHtml(this.facebookHandle)}" placeholder="เช่น ชื่อเฟซบุ๊ก หรือ facebook.com/..." class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]" />
+                </div>
               </div>
             </div>
 
+            ${
+              this.step2SubmitError
+                ? `<div id="step2-submit-alert" role="alert" class="rounded-2xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900">
+                    ⚠️ ${escapeHtml(this.step2SubmitError)}
+                  </div>`
+                : ''
+            }
+
+            <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
+              <button type="button" data-go-step="1" class="min-h-[48px] rounded-full border border-[#DFB9C7] bg-white px-6 py-3 text-sm font-semibold text-[#5A444E] hover:border-[#B9375E] touch-manipulation">
+                ‹ ย้อนกลับเลือกวัน/เวลา
+              </button>
+              <button type="button" data-go-step="3" class="min-h-[50px] flex-1 sm:flex-initial rounded-full bg-[#B9375E] px-8 py-3.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] shadow-sm touch-manipulation cursor-pointer">
+                ถัดไป: ยืนยันบิล &amp; แนบสลิป →
+              </button>
+            </div>
+          </div>
+        </form>
+      `;
+    }
+
+    // Step 3: Dedicated Bill Confirmation, Documents & Scan-to-Pay Page
+    return `
+      <form id="customer-booking-form" novalidate class="space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#F2DCE4] pb-4">
+          <div class="flex items-center gap-3">
+            ${
+              getCameraDisplayImage(selectedCam)
+                ? `<img src="${escapeHtml(getCameraDisplayImage(selectedCam))}" alt="${escapeHtml(selectedCam.name)}" referrerPolicy="no-referrer" class="h-14 w-[82px] rounded-xl object-contain border border-[#EBCBD6] bg-[#FAF2F5] shrink-0" />`
+                : `<div class="h-14 w-[82px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(selectedCam, { hint: 'รอรูป' })}</div>`
+            }
             <div>
-              <label class="block text-xs text-[#6E5660] mb-1">${
-                this.handoffMethod === 'shipping'
-                  ? 'ที่อยู่จัดส่งพัสดุต่างจังหวัด (บ้านเลขที่ / ซอย / ถนน / ตำบล / อำเภอ / จังหวัด / รหัสไปรษณีย์) *'
-                  : this.handoffMethod === 'pickup'
-                    ? 'หมายเหตุ / จุดนัดรับกล้องเอง (โคราช — เว้นว่างได้)'
-                    : 'จุดรับ-ส่ง Grab / ที่อยู่ปัจจุบัน (โคราช) *'
-              }</label>
-              <textarea name="customerAddress" ${this.handoffMethod === 'pickup' ? '' : 'required'} minlength="${this.handoffMethod === 'shipping' ? '10' : this.handoffMethod === 'pickup' ? '0' : '2'}" maxlength="300" rows="${this.handoffMethod === 'shipping' ? '3' : '2'}" placeholder="${
-                this.handoffMethod === 'shipping'
-                  ? 'เช่น 99/12 ถ.นิมมานเหมินท์ ต.สุเทพ อ.เมือง จ.เชียงใหม่ 50200 (ระบุจังหวัดและรหัสไปรษณีย์ให้ครบถ้วน)'
-                  : this.handoffMethod === 'pickup'
-                    ? 'มารับเองที่บ้านเลขที่ 90/1 ตรงข้ามร้านเคบับ (กรอกเวลาหรือหมายเหตุเพิ่มเติมได้ หรือเว้นว่างไว้เลย)'
-                    : 'บ้านเลขที่ / หอพัก / คอนโด / จุดปักหมุด Grab ในตัวเมืองโคราช...'
-              }" class="w-full rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]">${escapeHtml(this.customerAddress)}</textarea>
+              <h3 class="font-display text-lg sm:text-xl font-semibold text-[#23191E]">3. ยืนยันบิล · แนบสลิป &amp; ออกตั๋ว</h3>
+              <p class="text-xs text-[#6E5660] mt-0.5">${escapeHtml(selectedCam.name)} · ${escapeHtml(getHandoffLabel(this.handoffMethod))} · ยอดรวม <strong class="text-[#B9375E] tabular-nums">${formatTHB(pricing.totalPrice)}</strong></p>
             </div>
+          </div>
+          <button type="button" data-go-step="2" class="rounded-full border border-[#DFB9C7] bg-white px-4 py-2 text-xs font-semibold text-[#9E2B4D] hover:border-[#B9375E]">
+            ‹ แก้ไขข้อมูล / วิธีรับกล้อง
+          </button>
+        </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <input type="hidden" name="socialPlatform" value="IG" />
-              <div>
-                <label class="block text-xs text-[#9E2B4D] font-semibold mb-1">ชื่อบัญชี / ลิงก์ Instagram (IG) *</label>
-                <input type="text" name="socialHandle" required value="${escapeHtml(this.socialHandle)}" placeholder="เช่น @your_ig หรือ instagram.com/..." class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]" />
-              </div>
-              <div>
-                <label class="block text-xs text-[#9E2B4D] font-semibold mb-1">ชื่อบัญชี / ลิงก์ Facebook *</label>
-                <input type="text" name="facebookHandle" required value="${escapeHtml(this.facebookHandle)}" placeholder="เช่น ชื่อเฟซบุ๊ก หรือ facebook.com/..." class="w-full min-h-[44px] rounded-xl border border-[#DFB9C7] bg-[#FFFDFD] px-3.5 py-2.5 text-base sm:text-sm text-[#23191E]" />
-              </div>
+        <!-- Compact Summary of Selected Info (separate from Bill form so it stays clean) -->
+        <div class="rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA] px-4 py-3 text-xs grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <span class="text-[#8B6F7A]">ผู้เช่า:</span>
+            <strong class="text-[#23191E] ml-1">${escapeHtml(effectiveName || '-')}</strong>
+            <span class="text-[#6E5660] tabular-nums block">${escapeHtml(effectivePhone || '-')}</span>
+          </div>
+          <div>
+            <span class="text-[#8B6F7A]">รับ–คืน:</span>
+            <strong class="text-[#23191E] ml-1 tabular-nums">${escapeHtml(pickupDateInfo.compactText)} ${escapeHtml(startHourText)}</strong>
+            <span class="text-[#6E5660] tabular-nums block">คืน ${escapeHtml(returnDateInfo.compactText)} ${escapeHtml(pricing.returnHourLabel)} น.</span>
+          </div>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="text-[#8B6F7A]">วิธีรับกล้อง:</span>
+              <strong class="text-[#9E2B4D] block">${escapeHtml(getHandoffLabel(this.handoffMethod))}</strong>
             </div>
+            <button type="button" data-go-step="2" class="text-[11px] font-semibold text-[#B9375E] underline underline-offset-2 shrink-0">เปลี่ยน</button>
+          </div>
+        </div>
 
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Left: Liability Gate + Document Uploads + Rules & Checkboxes -->
+          <div class="lg:col-span-7 space-y-4">
             <!-- Mandatory Damage Liability Gate -->
             <div id="damage-liability-gate-box" class="rounded-2xl border-2 ${this.damageLiabilityAccepted ? 'border-emerald-300 bg-emerald-50/50' : 'border-[#B9375E]/45 bg-[#FFF5F8]'} p-4 space-y-2.5 text-xs transition-all">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1750,7 +1828,7 @@ export class CustomerController {
 
             <!-- Compact Inline Ticket Summary -->
             <div class="relative rounded-2xl border-2 border-dashed border-[#D8A7B8] bg-[#FFF8FA] p-4 space-y-2 text-xs">
-              <p class="font-display text-sm font-bold text-[#23191E]">สรุปตั๋วก่อนยืนยัน</p>
+              <p class="font-display text-sm font-bold text-[#23191E]">สรุปบิลก่อนยืนยัน</p>
               <div class="flex justify-between gap-2 text-[#5A444E]">
                 <span>${escapeHtml(selectedCam.name)} (${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'})</span>
                 <span class="font-semibold text-[#23191E] tabular-nums">${formatTHB(pricing.rentalSubtotal)}</span>
@@ -1784,7 +1862,7 @@ export class CustomerController {
                 <span class="font-display text-xl text-[#B9375E] tabular-nums">${formatTHB(pricing.totalPrice)}</span>
               </div>
               <p class="text-[11px] text-[#6E5660]">
-                * เมื่อกดยืนยัน ระบบจะออกตั๋วคิวและแสดง <strong>รูปจริงตัวกล้องของทางร้าน</strong> ให้ดูทันทีค่ะ
+                * เมื่อกดยืนยัน ระบบจะแยกหน้า <strong>บิลตั๋วคิว</strong> · <strong>วิธีรับกล้อง</strong> · <strong>รูปกล้องจริง</strong> ให้อ่านง่ายไม่ปนกันค่ะ
               </p>
             </div>
 
@@ -1805,7 +1883,7 @@ export class CustomerController {
                     ? 'รุ่นนี้ปิดรับคิวชั่วคราว'
                     : pricing.remainingUnitsForRange === 0
                       ? 'ช่วงเวลาที่เลือกคิวเต็มแล้ว'
-                      : `ยืนยันจอง & ออกตั๋วเลย (${formatTHB(pricing.totalPrice)})`
+                      : `ยืนยันบิล & ออกตั๋วเลย (${formatTHB(pricing.totalPrice)})`
               }
             </button>
           </div>
@@ -3287,140 +3365,224 @@ export class CustomerController {
     const endDatePart = ticket.endIso.slice(0, 10);
     const endTimePart = ticket.endIso.slice(11, 16);
 
+    const activeTab = this.ticketModalTab || 'bill';
+    const tabItems: Array<{ id: 'bill' | 'pickup' | 'photos'; label: string }> = [
+      { id: 'bill', label: '1. บิลตั๋วคิว' },
+      { id: 'pickup', label: '2. วิธีรับกล้อง' },
+      { id: 'photos', label: '3. รูปกล้องจริง' },
+    ];
+
+    const billSectionHtml = `
+      <div class="space-y-5">
+        <div class="relative mx-auto max-w-lg rounded-2xl border-2 border-dashed border-[#6E5660] bg-[#FFFDFD] overflow-hidden shadow-md">
+          <span class="hidden sm:block absolute -left-3.5 top-1/2 -translate-y-1/2 z-20 h-7 w-7 rounded-full border-2 border-[#6E5660] bg-[#FCF0F4]" aria-hidden="true"></span>
+          <span class="hidden sm:block absolute -right-3.5 top-1/2 -translate-y-1/2 z-20 h-7 w-7 rounded-full border-2 border-[#6E5660] bg-[#FCF0F4]" aria-hidden="true"></span>
+
+          <div class="flex items-stretch">
+            <div class="flex-1 p-4 sm:p-6 space-y-4 min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-mono text-xs font-semibold text-[#6E5660]">TICKET #${escapeHtml(ticket.id.toUpperCase())}</span>
+                <button type="button" data-copy-ticket="${escapeHtml(ticket.id.toUpperCase())}" class="text-[11px] font-medium text-[#9E2B4D] hover:underline">
+                  คัดลอกรหัสตั๋ว
+                </button>
+              </div>
+
+              <div class="flex items-center gap-3 sm:gap-4">
+                ${
+                  cam && getCameraDisplayImage(cam)
+                    ? `<img src="${escapeHtml(getCameraDisplayImage(cam))}" alt="${escapeHtml(ticket.cameraName)}" referrerPolicy="no-referrer" class="h-14 w-[74px] sm:h-16 sm:w-[86px] rounded-xl object-cover border border-[#EBCBD6] bg-[#F7ECE6] shrink-0" />`
+                    : cam
+                      ? `<div class="h-14 w-[74px] sm:h-16 sm:w-[86px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(cam, { hint: 'รอรูป' })}</div>`
+                      : ''
+                }
+                <div class="min-w-0">
+                  <h4 class="font-display text-lg sm:text-2xl font-bold text-[#23191E] leading-tight truncate">${escapeHtml(ticket.cameraName)}</h4>
+                  <p class="text-xs text-[#6E5660] mt-0.5 tabular-nums">${ticket.durationCount} ${ticket.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'}${ticket.extraBatteries > 0 ? ` · แบตเสริม ${ticket.extraBatteries} ก้อน` : ''}${ticket.rentReflex ? ` · เช่า Reflex (${ticket.reflexFee === 0 ? 'เช่าฟรี · คืนพร้อมกล้อง' : formatTHB(ticket.reflexFee)})` : ''}${ticket.freeKeychainGift ? ' · แถมพวงกุญแจสุ่มฟรี' : ''}</p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-3 border-t border-dashed border-[#EBCBD6]">
+                <div class="rounded-xl bg-[#FFF5F8] p-2.5">
+                  <p class="text-[11px] font-semibold text-[#9E2B4D]">รับกล้อง</p>
+                  <p class="font-display text-sm sm:text-base font-bold text-[#23191E] mt-0.5">${escapeHtml(formatThaiBookingDate(startDatePart).fullText)}</p>
+                  <p class="font-display text-base sm:text-lg font-extrabold text-[#B9375E] tabular-nums">เวลา ${escapeHtml(startTimePart)} น.</p>
+                </div>
+                <div class="rounded-xl bg-[#FFF5F8] p-2.5">
+                  <p class="text-[11px] font-semibold text-[#9E2B4D]">กำหนดคืน</p>
+                  <p class="font-display text-sm sm:text-base font-bold text-[#23191E] mt-0.5">${escapeHtml(formatThaiBookingDate(endDatePart).fullText)}</p>
+                  <p class="font-display text-base sm:text-lg font-extrabold text-[#B9375E] tabular-nums">เวลา ${escapeHtml(endTimePart)} น.</p>
+                </div>
+
+                <div>
+                  <p class="text-[#8B6F7A]">สถานะตั๋ว</p>
+                  <span class="mt-0.5 inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getCustomerTicketStatusClasses(ticket.status)}">
+                    ${escapeHtml(getStatusLabel(ticket.status))}
+                  </span>
+                </div>
+                <div>
+                  <p class="text-[#8B6F7A]">${ticket.shippingFee > 0 ? 'ค่าส่ง / มัดจำ / ยอดโอนรวม' : 'ค่ามัดจำ / ยอดโอนรวม'}</p>
+                  <p class="font-bold text-[#B9375E] tabular-nums mt-0.5">${ticket.shippingFee > 0 ? `ค่าส่ง ${formatTHB(ticket.shippingFee)} · ` : ''}มัดจำ ${formatTHB(ticket.depositAmount)} · รวม ${formatTHB(ticket.totalPrice)}</p>
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-dashed border-[#EBCBD6] text-[11px] text-[#6E5660]">
+                เอกสารและสลิปส่งเข้าสู่ระบบแอดมินเรียบร้อยแล้ว (บันทึกรหัสตั๋ว #${escapeHtml(ticket.id.toUpperCase())} ไว้สำหรับเช็กรูปกล้อง)
+              </div>
+            </div>
+
+            <div class="hidden sm:flex w-14 bg-[#B9375E] text-white items-center justify-center shrink-0">
+              <span class="font-display text-[11px] tracking-[0.22em] font-semibold whitespace-nowrap -rotate-90">
+                THEBUNNY CAMMY
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="text-center space-y-2">
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <a href="${escapeHtml(ticket.lineTicketUrl)}" target="_blank" rel="noopener noreferrer" data-send-line-ticket="1" class="min-h-[44px] inline-flex items-center justify-center rounded-full bg-[#06C755] px-7 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-90">
+              ส่งตั๋วให้ร้านใน LINE ${escapeHtml(settings.lineId)} ทันที →
+            </a>
+            <button type="button" data-copy-line-ticket="1" class="min-h-[44px] rounded-full border border-[#DFB9C7] bg-white px-5 py-3 text-xs font-semibold text-[#23191E] hover:border-[#B9375E]">
+              คัดลอกข้อความตั๋วคิว
+            </button>
+          </div>
+          <p class="text-[11px] text-[#6E5660]">ระบบคัดลอกรายละเอียดตั๋วให้อัตโนมัติเมื่อกดส่ง LINE</p>
+        </div>
+
+        <div class="pt-2 border-t border-[#EBCBD6] flex justify-end">
+          <button type="button" data-ticket-tab="pickup" class="w-full sm:w-auto min-h-[46px] rounded-full bg-[#B9375E] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] touch-manipulation cursor-pointer">
+            ถัดไป: ดูวิธีรับกล้อง →
+          </button>
+        </div>
+      </div>
+    `;
+
+    const pickupSectionHtml = `
+      <div class="space-y-4">
+        <div class="rounded-2xl border border-[#EBCBD6] bg-white p-4 text-xs space-y-1">
+          <p class="text-[#8B6F7A]">วิธีรับ-ส่งกล้องที่เลือกไว้สำหรับตั๋ว #${escapeHtml(ticket.id.toUpperCase())}</p>
+          <p class="font-display text-base font-bold text-[#9E2B4D]">${escapeHtml(getHandoffLabel(ticket.handoffMethod))}${ticket.handoffMethod === 'shipping' ? '' : ` · ${escapeHtml(settings.pickupLocation)}`}</p>
+        </div>
+
+        ${
+          ticket.handoffMethod === 'shipping'
+            ? (() => {
+                const tr = computeShippingTransitDates(
+                  ticket.dateKey,
+                  ticket.endIso.slice(0, 10),
+                );
+                return `
+                  <div class="rounded-2xl border border-[#B9375E] bg-white p-5 space-y-2.5 text-xs">
+                    <p class="font-display text-base font-bold text-[#9E2B4D]">จัดส่งพัสดุต่างจังหวัด (ค่าส่ง ${formatTHB(ticket.shippingFee || 85)} · เช่าทั้งหมด ${ticket.durationCount} ${ticket.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'})</p>
+                    <p class="font-semibold text-[#23191E] tabular-nums leading-relaxed">ร้านส่งให้ <strong>${escapeHtml(formatThaiBookingDate(tr.shipOutDateKey).compactText)}</strong> ถึง <strong>${escapeHtml(formatThaiBookingDate(tr.receiveDateKey).compactText)}</strong> · ส่งคืน <strong>${escapeHtml(formatThaiBookingDate(tr.returnShipDateKey).compactText)}</strong> ของถึงร้าน <strong>${escapeHtml(formatThaiBookingDate(tr.storeArriveDateKey).compactText)}</strong></p>
+                    <p class="font-semibold text-[#B9375E]">⚠️ ${escapeHtml(PROVINCIAL_RETURN_CUTOFF_RULE)}</p>
+                  </div>
+                `;
+              })()
+            : `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                <div class="rounded-2xl border-2 ${ticket.handoffMethod === 'grab' ? 'border-[#B9375E] bg-white ring-2 ring-[#B9375E]/20' : 'border-[#EBCBD6] bg-white'} p-4 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <p class="font-display text-base font-bold text-[#23191E]">1. ส่งด้วย Grab (โคราช)</p>
+                    ${ticket.handoffMethod === 'grab' ? `<span class="rounded-full bg-[#B9375E] px-2.5 py-0.5 text-[10px] font-semibold text-white">เลือกอยู่</span>` : ''}
+                  </div>
+                  <p class="text-[#5A444E] leading-relaxed">แอดมินจะส่งลิงก์ติดตามรถ Grab ให้ทาง LINE เมื่อเรียกรถเสร็จสิ้น</p>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" data-choose-handoff="grab" class="min-h-[42px] rounded-full bg-[#B9375E] px-4 py-2 font-semibold text-white hover:bg-[#9E2B4D]">เลือกส่ง Grab</button>
+                    <button type="button" data-copy-grab="1" class="min-h-[42px] rounded-full border border-[#DFB9C7] px-3.5 py-2 text-[#23191E] hover:border-[#B9375E]">คัดลอกที่อยู่ร้าน</button>
+                  </div>
+                </div>
+
+                <div class="rounded-2xl border-2 ${ticket.handoffMethod === 'pickup' ? 'border-[#B9375E] bg-white ring-2 ring-[#B9375E]/20' : 'border-[#EBCBD6] bg-white'} p-4 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <p class="font-display text-base font-bold text-[#23191E]">2. มารับกล้องเอง (ฟรี)</p>
+                    ${ticket.handoffMethod === 'pickup' ? `<span class="rounded-full bg-[#B9375E] px-2.5 py-0.5 text-[10px] font-semibold text-white">เลือกอยู่</span>` : ''}
+                  </div>
+                  <p class="text-[#5A444E] leading-relaxed">บ้านเลขที่ 90/1 ตรงข้ามร้านเคบับ มองเข้าไปจะเห็นกระเป๋ารับกล้อง</p>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" data-choose-handoff="pickup" class="min-h-[42px] rounded-full bg-[#B9375E] px-4 py-2 font-semibold text-white hover:bg-[#9E2B4D]">เลือกมารับเองฟรี</button>
+                    <button type="button" data-open-pickup-map="1" class="min-h-[42px] rounded-full border border-[#DFB9C7] px-3.5 py-2 text-[#23191E] font-semibold hover:border-[#B9375E]">ดูรูปแผนที่</button>
+                    <a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="min-h-[42px] inline-flex items-center rounded-full border border-[#DFB9C7] px-3.5 py-2 text-[#9E2B4D] font-semibold hover:border-[#B9375E]">Google Maps ↗</a>
+                  </div>
+                </div>
+              </div>
+            `
+        }
+
+        <div class="pt-3 border-t border-[#EBCBD6] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          <button type="button" data-ticket-tab="bill" class="min-h-[44px] rounded-full border border-[#DFB9C7] bg-white px-5 py-2.5 text-xs font-semibold text-[#5A444E] hover:border-[#B9375E] touch-manipulation">
+            ‹ ดูบิลตั๋วคิว
+          </button>
+          <button type="button" data-ticket-tab="photos" class="min-h-[46px] rounded-full bg-[#B9375E] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] touch-manipulation cursor-pointer">
+            ถัดไป: ดูรูปกล้องจริง &amp; เช็กสภาพ →
+          </button>
+        </div>
+      </div>
+    `;
+
+    const photosSectionHtml = `
+      <div class="space-y-4">
+        ${this.renderPostBookingRealPhotosCard(ticket, cameras, settings)}
+        ${this.renderReceiptConditionUploadBlock(ticket)}
+        <div class="pt-3 border-t border-[#EBCBD6] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          <button type="button" data-ticket-tab="pickup" class="min-h-[44px] rounded-full border border-[#DFB9C7] bg-white px-5 py-2.5 text-xs font-semibold text-[#5A444E] hover:border-[#B9375E] touch-manipulation">
+            ‹ ดูวิธีรับกล้อง
+          </button>
+          <button type="button" id="close-handoff-modal-done-btn" class="min-h-[46px] rounded-full bg-[#23191E] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#B9375E] touch-manipulation cursor-pointer">
+            เสร็จสิ้น / ปิดหน้าต่าง
+          </button>
+        </div>
+      </div>
+    `;
+
     return `
       <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#23191E]/80 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
         <div class="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-3xl border border-[#EBCBD6] bg-[#FCF0F4] p-4 sm:p-7 my-4 space-y-5 shadow-2xl">
           <div class="flex items-start justify-between gap-3">
             <div class="text-center flex-1 pl-6">
-              <h3 class="font-display text-xl sm:text-2xl font-bold text-[#23191E]">จองสำเร็จ — บิลตั๋วคิวของคุณ</h3>
-              <p class="text-xs text-[#9E2B4D] font-medium mt-1">กดปุ่มสีเขียวด้านล่างเพื่อส่งตั๋วให้ร้านใน LINE ${escapeHtml(settings.lineId)} ได้เลยทันที</p>
+              <h3 class="font-display text-xl sm:text-2xl font-bold text-[#23191E]">
+                ${
+                  activeTab === 'bill'
+                    ? 'จองสำเร็จ — บิลตั๋วคิวของคุณ'
+                    : activeTab === 'pickup'
+                      ? 'วิธีรับ–ส่งกล้องของคิวนี้'
+                      : 'รูปจริงตัวกล้อง & เช็กสภาพ'
+                }
+              </h3>
+              <p class="text-xs text-[#9E2B4D] font-medium mt-1">กดสลับแท็บด้านล่างเพื่อดูทีละหน้าได้ไม่งงค่ะ</p>
             </div>
             <button type="button" id="close-handoff-modal-btn" class="min-h-[40px] rounded-full border border-[#DFB9C7] bg-white px-4 py-1.5 text-xs font-medium text-[#23191E] hover:border-[#B9375E] shrink-0">ปิด</button>
           </div>
 
-          <div class="relative mx-auto max-w-lg rounded-2xl border-2 border-dashed border-[#6E5660] bg-[#FFFDFD] overflow-hidden shadow-md">
-            <span class="hidden sm:block absolute -left-3.5 top-1/2 -translate-y-1/2 z-20 h-7 w-7 rounded-full border-2 border-[#6E5660] bg-[#FCF0F4]" aria-hidden="true"></span>
-            <span class="hidden sm:block absolute -right-3.5 top-1/2 -translate-y-1/2 z-20 h-7 w-7 rounded-full border-2 border-[#6E5660] bg-[#FCF0F4]" aria-hidden="true"></span>
-
-            <div class="flex items-stretch">
-              <div class="flex-1 p-4 sm:p-6 space-y-4 min-w-0">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="font-mono text-xs font-semibold text-[#6E5660]">TICKET #${escapeHtml(ticket.id.toUpperCase())}</span>
-                  <button type="button" data-copy-ticket="${escapeHtml(ticket.id.toUpperCase())}" class="text-[11px] font-medium text-[#9E2B4D] hover:underline">
-                    คัดลอกรหัสตั๋ว
+          <!-- Separate Page Tabs for Bill / Pickup / Photos -->
+          <div class="grid grid-cols-3 gap-2 rounded-2xl border border-[#EBCBD6] bg-white/80 p-1.5">
+            ${tabItems
+              .map(
+                (t) => `
+                  <button
+                    type="button"
+                    data-ticket-tab="${t.id}"
+                    class="min-h-[42px] rounded-xl px-2 py-2 text-xs font-semibold transition-all touch-manipulation cursor-pointer ${
+                      activeTab === t.id
+                        ? 'bg-[#B9375E] text-white shadow-sm'
+                        : 'text-[#6E5660] hover:bg-[#FFF5F8] hover:text-[#23191E]'
+                    }"
+                  >
+                    ${t.label}
                   </button>
-                </div>
-
-                <div class="flex items-center gap-3 sm:gap-4">
-                  ${
-                    cam && getCameraDisplayImage(cam)
-                      ? `<img src="${escapeHtml(getCameraDisplayImage(cam))}" alt="${escapeHtml(ticket.cameraName)}" referrerPolicy="no-referrer" class="h-14 w-[74px] sm:h-16 sm:w-[86px] rounded-xl object-cover border border-[#EBCBD6] bg-[#F7ECE6] shrink-0" />`
-                      : cam
-                        ? `<div class="h-14 w-[74px] sm:h-16 sm:w-[86px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(cam, { hint: 'รอรูป' })}</div>`
-                        : ''
-                  }
-                  <div class="min-w-0">
-                    <h4 class="font-display text-lg sm:text-2xl font-bold text-[#23191E] leading-tight truncate">${escapeHtml(ticket.cameraName)}</h4>
-                    <p class="text-xs text-[#6E5660] mt-0.5 tabular-nums">${ticket.durationCount} ${ticket.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'}${ticket.extraBatteries > 0 ? ` · แบตเสริม ${ticket.extraBatteries} ก้อน` : ''}${ticket.rentReflex ? ` · เช่า Reflex (${ticket.reflexFee === 0 ? 'เช่าฟรี · คืนพร้อมกล้อง' : formatTHB(ticket.reflexFee)})` : ''}${ticket.freeKeychainGift ? ' · แถมพวงกุญแจสุ่มฟรี' : ''}</p>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-3 border-t border-dashed border-[#EBCBD6]">
-                  <div class="rounded-xl bg-[#FFF5F8] p-2.5">
-                    <p class="text-[11px] font-semibold text-[#9E2B4D]">รับกล้อง</p>
-                    <p class="font-display text-sm sm:text-base font-bold text-[#23191E] mt-0.5">${escapeHtml(formatThaiBookingDate(startDatePart).fullText)}</p>
-                    <p class="font-display text-base sm:text-lg font-extrabold text-[#B9375E] tabular-nums">เวลา ${escapeHtml(startTimePart)} น.</p>
-                  </div>
-                  <div class="rounded-xl bg-[#FFF5F8] p-2.5">
-                    <p class="text-[11px] font-semibold text-[#9E2B4D]">กำหนดคืน</p>
-                    <p class="font-display text-sm sm:text-base font-bold text-[#23191E] mt-0.5">${escapeHtml(formatThaiBookingDate(endDatePart).fullText)}</p>
-                    <p class="font-display text-base sm:text-lg font-extrabold text-[#B9375E] tabular-nums">เวลา ${escapeHtml(endTimePart)} น.</p>
-                  </div>
-
-                  <div class="sm:col-span-2">
-                    <p class="text-[#8B6F7A]">วิธีรับ-ส่งกล้อง</p>
-                    <p class="font-semibold text-[#23191E] mt-0.5">${escapeHtml(getHandoffLabel(ticket.handoffMethod))}${ticket.handoffMethod === 'shipping' ? '' : ` · ${escapeHtml(settings.pickupLocation)}`}</p>
-                  </div>
-
-                  <div>
-                    <p class="text-[#8B6F7A]">สถานะตั๋ว</p>
-                    <span class="mt-0.5 inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getCustomerTicketStatusClasses(ticket.status)}">
-                      ${escapeHtml(getStatusLabel(ticket.status))}
-                    </span>
-                  </div>
-                  <div>
-                    <p class="text-[#8B6F7A]">${ticket.shippingFee > 0 ? 'ค่าส่ง / มัดจำ / ยอดโอนรวม' : 'ค่ามัดจำ / ยอดโอนรวม'}</p>
-                    <p class="font-bold text-[#B9375E] tabular-nums mt-0.5">${ticket.shippingFee > 0 ? `ค่าส่ง ${formatTHB(ticket.shippingFee)} · ` : ''}มัดจำ ${formatTHB(ticket.depositAmount)} · รวม ${formatTHB(ticket.totalPrice)}</p>
-                  </div>
-                </div>
-
-                <div class="pt-2 border-t border-dashed border-[#EBCBD6] text-[11px] text-[#6E5660]">
-                  เอกสารยืนยันตัวตนและสลิปส่งเข้าสู่ระบบแอดมินอย่างปลอดภัยแล้ว (กรุณาบันทึกรหัสตั๋ว #${escapeHtml(ticket.id.toUpperCase())} ไว้สำหรับแนบรูปรับ-คืนกล้อง)
-                </div>
-              </div>
-
-              <div class="hidden sm:flex w-14 bg-[#B9375E] text-white items-center justify-center shrink-0">
-                <span class="font-display text-[11px] tracking-[0.22em] font-semibold whitespace-nowrap -rotate-90">
-                  THEBUNNY CAMMY
-                </span>
-              </div>
-            </div>
+                `,
+              )
+              .join('')}
           </div>
-
-          ${this.renderPostBookingRealPhotosCard(ticket, cameras, settings)}
-
-          ${this.renderReceiptConditionUploadBlock(ticket)}
 
           ${
-            ticket.handoffMethod === 'shipping'
-              ? (() => {
-                  const tr = computeShippingTransitDates(
-                    ticket.dateKey,
-                    ticket.endIso.slice(0, 10),
-                  );
-                  return `
-            <div class="rounded-2xl border border-[#B9375E] bg-white p-4 space-y-2 text-xs">
-              <p class="font-display text-sm font-bold text-[#9E2B4D]">จัดส่งพัสดุต่างจังหวัด (ค่าส่ง ${formatTHB(ticket.shippingFee || 85)} · เช่าทั้งหมด ${ticket.durationCount} ${ticket.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'})</p>
-              <p class="font-semibold text-[#23191E] tabular-nums">ร้านส่งให้ ${escapeHtml(formatThaiBookingDate(tr.shipOutDateKey).compactText)} ถึง ${escapeHtml(formatThaiBookingDate(tr.receiveDateKey).compactText)} · ส่งคืน ${escapeHtml(formatThaiBookingDate(tr.returnShipDateKey).compactText)} ของถึงร้าน ${escapeHtml(formatThaiBookingDate(tr.storeArriveDateKey).compactText)}</p>
-              <p class="font-semibold text-[#B9375E]">⚠️ ${escapeHtml(PROVINCIAL_RETURN_CUTOFF_RULE)}</p>
-            </div>
-          `;
-                })()
-              : `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div class="rounded-2xl border ${ticket.handoffMethod === 'grab' ? 'border-[#B9375E] bg-white ring-1 ring-[#B9375E]/30' : 'border-[#EBCBD6] bg-white'} p-4 space-y-2.5">
-                <p class="font-display text-sm font-bold text-[#23191E]">ตัวเลือกที่ 1: ส่งด้วย Grab ในโคราช</p>
-                <p class="text-[#5A444E]">แอดมินจะส่งลิงก์ติดตามรถ Grab ให้ทาง LINE เมื่อเรียกรถเสร็จสิ้น</p>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" data-choose-handoff="grab" class="min-h-[40px] rounded-full bg-[#B9375E] px-4 py-1.5 font-semibold text-white hover:bg-[#9E2B4D]">เลือกส่ง Grab</button>
-                  <button type="button" data-copy-grab="1" class="min-h-[40px] rounded-full border border-[#DFB9C7] px-3 py-1.5 text-[#23191E] hover:border-[#B9375E]">คัดลอกที่อยู่ร้าน</button>
-                </div>
-              </div>
-
-              <div class="rounded-2xl border ${ticket.handoffMethod === 'pickup' ? 'border-[#B9375E] bg-white ring-1 ring-[#B9375E]/30' : 'border-[#EBCBD6] bg-white'} p-4 space-y-2.5">
-                <p class="font-display text-sm font-bold text-[#23191E]">ตัวเลือกที่ 2: มารับกล้องเอง (ฟรี)</p>
-                <p class="text-[#5A444E]">บ้านเลขที่ 90/1 ตรงข้ามร้านเคบับ มองเข้าไปจะเห็นกระเป๋ารับกล้อง</p>
-                <div class="flex flex-wrap gap-2">
-                  <button type="button" data-choose-handoff="pickup" class="min-h-[40px] rounded-full bg-[#B9375E] px-4 py-1.5 font-semibold text-white hover:bg-[#9E2B4D]">เลือกมารับเองฟรี</button>
-                  <button type="button" data-open-pickup-map="1" class="min-h-[40px] rounded-full border border-[#DFB9C7] px-3 py-1.5 text-[#23191E] font-semibold hover:border-[#B9375E]">ดูรูปแผนที่</button>
-                  <a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="min-h-[40px] inline-flex items-center rounded-full border border-[#DFB9C7] px-3 py-1.5 text-[#9E2B4D] font-semibold hover:border-[#B9375E]">Google Maps ↗</a>
-                </div>
-              </div>
-            </div>
-          `
+            activeTab === 'bill'
+              ? billSectionHtml
+              : activeTab === 'pickup'
+                ? pickupSectionHtml
+                : photosSectionHtml
           }
-
-          <div class="text-center space-y-2">
-            <div class="flex flex-wrap items-center justify-center gap-2">
-              <a href="${escapeHtml(ticket.lineTicketUrl)}" target="_blank" rel="noopener noreferrer" data-send-line-ticket="1" class="min-h-[44px] inline-flex items-center justify-center rounded-full bg-[#06C755] px-7 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-90">
-                ส่งตั๋วให้ร้านใน LINE ${escapeHtml(settings.lineId)} ทันที →
-              </a>
-              <button type="button" data-copy-line-ticket="1" class="min-h-[44px] rounded-full border border-[#DFB9C7] bg-white px-5 py-3 text-xs font-semibold text-[#23191E] hover:border-[#B9375E]">
-                คัดลอกข้อความตั๋วคิว
-              </button>
-            </div>
-            <p class="text-[11px] text-[#6E5660]">ระบบคัดลอกรายละเอียดตั๋วให้อัตโนมัติเมื่อกดส่ง LINE</p>
-          </div>
         </div>
       </div>
     `;
@@ -3474,11 +3636,28 @@ export class CustomerController {
     }
     if (fd.has('socialHandle')) this.socialHandle = String(fd.get('socialHandle') ?? '').trim();
     if (fd.has('facebookHandle')) this.facebookHandle = String(fd.get('facebookHandle') ?? '').trim();
-    this.damageLiabilityAccepted = Boolean(fd.get('damageLiabilityAccepted'));
-    this.socialVerifiedAccepted = Boolean(fd.get('socialVerifiedAccepted'));
-    this.lineContacted = Boolean(fd.get('lineContacted'));
-    this.rulesAccepted = Boolean(fd.get('rulesAccepted'));
-    this.pdpaConsentAccepted = Boolean(fd.get('pdpaConsentAccepted'));
+    const checkboxMap: Array<
+      readonly [
+        string,
+        | 'damageLiabilityAccepted'
+        | 'socialVerifiedAccepted'
+        | 'lineContacted'
+        | 'rulesAccepted'
+        | 'pdpaConsentAccepted',
+      ]
+    > = [
+      ['damageLiabilityAccepted', 'damageLiabilityAccepted'],
+      ['socialVerifiedAccepted', 'socialVerifiedAccepted'],
+      ['lineContacted', 'lineContacted'],
+      ['rulesAccepted', 'rulesAccepted'],
+      ['pdpaConsentAccepted', 'pdpaConsentAccepted'],
+    ];
+    for (const [name, prop] of checkboxMap) {
+      const cb = formEl.querySelector<HTMLInputElement>(`[name="${name}"]`);
+      if (cb) {
+        this[prop] = cb.checked;
+      }
+    }
   }
 
   private getStep2MissingItems(): string[] {
@@ -3557,7 +3736,7 @@ export class CustomerController {
     }
   }
 
-  private validateBookingInputs(settings: StorePublicSettings): boolean {
+  private validateStep2CustomerInfo(): boolean {
     const digitsOnly = normalizeThaiPhone(this.phone).replace(/\D/g, '');
     const guardianDigitsOnly = normalizeThaiPhone(this.guardianPhone).replace(/\D/g, '');
     const minAddrLen = this.handoffMethod === 'shipping' ? 10 : this.handoffMethod === 'pickup' ? 0 : 2;
@@ -3582,6 +3761,14 @@ export class CustomerController {
       const msg = 'กรุณากรอกชื่อบัญชีหรือลิงก์ทั้ง Instagram (IG) และ Facebook ให้ครบถ้วน';
       this.step2SubmitError = msg;
       showToast(msg, 'warning');
+      return false;
+    }
+    this.step2SubmitError = '';
+    return true;
+  }
+
+  private validateBookingInputs(settings: StorePublicSettings): boolean {
+    if (!this.validateStep2CustomerInfo()) {
       return false;
     }
     if (!this.damageLiabilityAccepted) {
@@ -3624,8 +3811,16 @@ export class CustomerController {
       });
       return;
     }
-    if (!this.validateBookingInputs(settings)) {
+    if (!this.validateStep2CustomerInfo()) {
       this.bookingStep = 2;
+      this.onStateChange();
+      requestAnimationFrame(() => {
+        document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      return;
+    }
+    if (!this.validateBookingInputs(settings)) {
+      this.bookingStep = 3;
       this.onStateChange();
       requestAnimationFrame(() => {
         document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -3700,6 +3895,7 @@ export class CustomerController {
 
       const wasShipping = this.handoffMethod === 'shipping';
       this.currentReceiptTicket = receipt;
+      this.ticketModalTab = 'bill';
       this.handoffModalOpen = true;
       this.condTicketId = `#${receipt.id.toUpperCase()}`;
       this.unitLookupTicketId = `#${receipt.id.toUpperCase()}`;
@@ -4070,14 +4266,15 @@ export class CustomerController {
       });
     });
 
-    // Simplified 2-Step navigation
+    // Clear 3-Step navigation (Dates -> Info & Pickup -> Bill Confirmation & Slip)
     root.querySelectorAll<HTMLElement>('[data-go-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const targetStep = Number(btn.dataset.goStep) === 2 ? 2 : 1;
-        if (this.bookingStep === 2) {
+        const rawStep = Number(btn.dataset.goStep);
+        const targetStep: 1 | 2 | 3 = rawStep === 3 ? 3 : rawStep === 2 ? 2 : 1;
+        if (this.isFormStep()) {
           this.syncStep3FormFields(root);
         }
-        if (targetStep === 2) {
+        if (targetStep >= 2) {
           const cam = this.getSelectedCamera();
           if (cam.isActive === false) {
             showToast(`กล้อง ${cam.name} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`, 'warning');
@@ -4093,8 +4290,20 @@ export class CustomerController {
             return;
           }
         }
+        if (targetStep === 3 && !this.validateStep2CustomerInfo()) {
+          this.bookingStep = 2;
+          this.onStateChange();
+          requestAnimationFrame(() => {
+            document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+          return;
+        }
+        this.step2SubmitError = '';
         this.bookingStep = targetStep;
         this.onStateChange();
+        requestAnimationFrame(() => {
+          document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
       });
     });
 
@@ -4188,7 +4397,7 @@ export class CustomerController {
     // Fullscreen QR Zoom modal
     root.querySelectorAll<HTMLElement>('[data-open-qr-zoom]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (this.bookingStep === 2) {
+        if (this.isFormStep()) {
           this.syncStep3FormFields(root);
         }
         this.qrZoomModalOpen = true;
@@ -4472,7 +4681,7 @@ export class CustomerController {
     });
 
     root.querySelector('#step2-quick-phone-btn')?.addEventListener('click', () => {
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       const input = root.querySelector('#step2-quick-phone-input') as HTMLInputElement | null;
@@ -4485,7 +4694,7 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-extra-bat')?.addEventListener('change', (e) => {
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       this.extraBatteries = Number((e.currentTarget as HTMLSelectElement).value);
@@ -4493,7 +4702,7 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-rent-reflex')?.addEventListener('change', (e) => {
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       this.rentReflex = (e.currentTarget as HTMLInputElement).checked;
@@ -4501,7 +4710,7 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-redeem-points-select')?.addEventListener('change', (e) => {
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       this.pointsToRedeem = Math.max(0, Number((e.currentTarget as HTMLSelectElement).value) || 0);
@@ -4509,7 +4718,7 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-free-sixth')?.addEventListener('change', (e) => {
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       this.useFreeSixth = (e.currentTarget as HTMLInputElement).checked;
@@ -4526,7 +4735,7 @@ export class CustomerController {
 
     root.querySelector('#booking-apply-promo-btn')?.addEventListener('click', async () => {
       if (this.isApplyingPromo) return;
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       const code = this.promoInput.trim().toUpperCase();
@@ -4561,7 +4770,7 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-clear-promo-btn')?.addEventListener('click', () => {
-      if (this.bookingStep === 2) {
+      if (this.isFormStep()) {
         this.syncStep3FormFields(root);
       }
       this.appliedPromo = null;
@@ -4571,7 +4780,7 @@ export class CustomerController {
 
     root.querySelectorAll<HTMLElement>('[data-choose-booking-handoff]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (this.bookingStep === 2) {
+        if (this.isFormStep()) {
           this.syncStep3FormFields(root);
         }
         const nextMethod = btn.dataset.chooseBookingHandoff as 'grab' | 'pickup' | 'shipping';
@@ -4646,6 +4855,22 @@ export class CustomerController {
       formEl.addEventListener('submit', (e) => {
         e.preventDefault();
         this.syncStep3FormFields(root);
+        if (this.bookingStep === 2) {
+          if (!this.validateStep2CustomerInfo()) {
+            this.onStateChange();
+            requestAnimationFrame(() => {
+              document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+            return;
+          }
+          this.step2SubmitError = '';
+          this.bookingStep = 3;
+          this.onStateChange();
+          requestAnimationFrame(() => {
+            document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+          return;
+        }
         const btn = root.querySelector('#confirm-ticket-submit-btn') as HTMLButtonElement | null;
         void this.submitFinalBookingOrder(settings, btn);
       });
@@ -4702,7 +4927,7 @@ export class CustomerController {
     // Document uploads (hardware-accelerated compression + cross-device WebView fallback)
     root.querySelectorAll<HTMLInputElement>('[data-upload-doc]').forEach((input) => {
       input.addEventListener('change', async () => {
-        if (this.bookingStep === 2) {
+        if (this.isFormStep()) {
           this.syncStep3FormFields(root);
         }
         if (!this.damageLiabilityAccepted) {
@@ -4805,16 +5030,32 @@ export class CustomerController {
       void this.submitFinalBookingOrder(settings, e.currentTarget as HTMLButtonElement);
     });
 
-    // Ticket & Handoff Modal Triggers
+    // Ticket & Handoff Modal Triggers (3 separate pages: bill / pickup / photos)
     root.querySelectorAll<HTMLElement>('[data-open-handoff]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!this.currentReceiptTicket) return;
+        this.ticketModalTab = 'bill';
         this.handoffModalOpen = true;
         this.onStateChange();
       });
     });
 
+    root.querySelectorAll<HTMLElement>('[data-ticket-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.ticketTab;
+        if (nextTab === 'bill' || nextTab === 'pickup' || nextTab === 'photos') {
+          this.ticketModalTab = nextTab;
+          this.onStateChange();
+        }
+      });
+    });
+
     root.querySelector('#close-handoff-modal-btn')?.addEventListener('click', () => {
+      this.handoffModalOpen = false;
+      this.onStateChange();
+    });
+
+    root.querySelector('#close-handoff-modal-done-btn')?.addEventListener('click', () => {
       this.handoffModalOpen = false;
       this.onStateChange();
     });
