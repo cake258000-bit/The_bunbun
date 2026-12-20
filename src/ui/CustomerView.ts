@@ -165,7 +165,28 @@ export class CustomerController {
   }
 
   shouldDeferBackgroundRender(): boolean {
-    return this.isSubmitting || this.isUploadingDocCount > 0;
+    return (
+      this.isSubmitting ||
+      this.isUploadingDocCount > 0 ||
+      this.bookingStep === 2 ||
+      this.handoffModalOpen
+    );
+  }
+
+  private normalizeDateKeyInput(raw: string): string {
+    const trimmed = String(raw || '').trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (!match) return getTodayDateKey();
+    let year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (year > 2400 && year < 2700) {
+      year -= 543;
+    }
+    if (year < 2020 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return getTodayDateKey();
+    }
+    return `${String(year).padStart(4, '0')}-${match[2]}-${match[3]}`;
   }
 
   private isReusingSavedKyc(): boolean {
@@ -1618,7 +1639,7 @@ export class CustomerController {
             </div>
 
             <!-- Mandatory Damage Liability Gate -->
-            <div class="rounded-2xl border-2 ${this.damageLiabilityAccepted ? 'border-emerald-300 bg-emerald-50/50' : 'border-[#B9375E]/45 bg-[#FFF5F8]'} p-4 space-y-2.5 text-xs">
+            <div id="damage-liability-gate-box" class="rounded-2xl border-2 ${this.damageLiabilityAccepted ? 'border-emerald-300 bg-emerald-50/50' : 'border-[#B9375E]/45 bg-[#FFF5F8]'} p-4 space-y-2.5 text-xs transition-all">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="font-display text-sm font-bold text-[#9E2B4D]">ข้อตกลงความรับผิดชอบกล้องเสียหาย &amp; เช็กสภาพกล้อง</p>
                 <span class="font-semibold ${this.damageLiabilityAccepted ? 'text-emerald-700' : 'text-[#B9375E]'}">
@@ -1775,7 +1796,7 @@ export class CustomerController {
               type="button"
               id="confirm-ticket-submit-btn"
               ${this.isSubmitting || pricing.remainingUnitsForRange === 0 || selectedCam.isActive === false ? 'disabled' : ''}
-              class="w-full min-h-[50px] rounded-full bg-[#B9375E] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+              class="w-full min-h-[50px] touch-manipulation cursor-pointer rounded-full bg-[#B9375E] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[#9E2B4D] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
             >
               ${
                 this.isSubmitting
@@ -2715,8 +2736,8 @@ export class CustomerController {
                   </button>
                 </div>
 
-                <label class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DFB9C7] bg-[#FFFDFD] p-5 text-center cursor-pointer hover:border-[#B9375E] transition-colors ${this.isUploadingCondPhoto ? 'opacity-60 pointer-events-none' : ''}">
-                  <input id="cond-portal-file-input" type="file" accept="image/*" ${this.isUploadingCondPhoto ? 'disabled' : ''} class="hidden" />
+                <label class="relative overflow-hidden touch-manipulation flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DFB9C7] bg-[#FFFDFD] p-5 text-center cursor-pointer hover:border-[#B9375E] transition-colors ${this.isUploadingCondPhoto ? 'opacity-60 pointer-events-none' : ''}">
+                  <input id="cond-portal-file-input" type="file" accept="image/*" ${this.isUploadingCondPhoto ? 'disabled' : ''} class="sr-only" />
                   <span class="text-sm font-semibold text-[#B9375E]">
                     ${this.isUploadingCondPhoto ? 'กำลังประทับเวลา & อัปโหลดรูป...' : `+ แตะเพื่อถ่ายหรือเลือกรูป (${this.condKind === 'pickup' ? 'ก่อนใช้ / ก่อนส่ง' : 'หลังใช้ / หลังส่ง'})`}
                   </span>
@@ -3210,10 +3231,10 @@ export class CustomerController {
           </span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <label class="flex items-center gap-3 rounded-xl border-2 border-dashed ${
+          <label class="relative overflow-hidden touch-manipulation flex items-center gap-3 rounded-xl border-2 border-dashed ${
             hasPickup ? 'border-emerald-300 bg-emerald-50/60' : 'border-[#DFB9C7] bg-[#FFFDFD]'
           } p-2.5 cursor-pointer hover:border-[#B9375E] transition-colors">
-            <input type="file" accept="image/*" data-upload-receipt-photo="pickup" class="hidden" />
+            <input type="file" accept="image/*" data-upload-receipt-photo="pickup" class="sr-only" />
             ${
               hasPickup
                 ? `<img src="${escapeHtml(ticket.pickupPhotoUrl!)}" alt="เช็กกล้องก่อนใช้" class="h-12 w-12 rounded-lg object-cover border border-emerald-300 shrink-0" />
@@ -3228,10 +3249,10 @@ export class CustomerController {
                    </div>`
             }
           </label>
-          <label class="flex items-center gap-3 rounded-xl border-2 border-dashed ${
+          <label class="relative overflow-hidden touch-manipulation flex items-center gap-3 rounded-xl border-2 border-dashed ${
             hasReturn ? 'border-emerald-300 bg-emerald-50/60' : 'border-[#DFB9C7] bg-[#FFFDFD]'
           } p-2.5 cursor-pointer hover:border-[#B9375E] transition-colors">
-            <input type="file" accept="image/*" data-upload-receipt-photo="return" class="hidden" />
+            <input type="file" accept="image/*" data-upload-receipt-photo="return" class="sr-only" />
             ${
               hasReturn
                 ? `<img src="${escapeHtml(ticket.returnPhotoUrl!)}" alt="เช็กกล้องหลังใช้" class="h-12 w-12 rounded-lg object-cover border border-emerald-300 shrink-0" />
@@ -3423,10 +3444,10 @@ export class CustomerController {
       `;
     }
     return `
-      <label class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed ${
+      <label class="relative overflow-hidden touch-manipulation flex flex-col items-center justify-center rounded-2xl border-2 border-dashed ${
         dataUrl ? 'border-[#B9375E] bg-[#FFF5F8]' : 'border-[#DFB9C7] bg-[#FFFDFD]'
       } p-3 text-center cursor-pointer hover:border-[#B9375E] transition-colors">
-        <input type="file" accept="image/*" data-upload-doc="${key}" ${locked ? 'disabled' : ''} class="hidden" />
+        <input type="file" accept="image/*" data-upload-doc="${key}" ${locked ? 'disabled' : ''} class="sr-only" />
         ${
           dataUrl
             ? `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(label)}" class="h-20 w-full rounded-xl object-cover mb-2" />
@@ -3593,7 +3614,14 @@ export class CustomerController {
     if (this.isUploadingDocCount > 0) {
       const waitMsg = 'กรุณารอสักครู่ ระบบกำลังย่อขนาดรูปเอกสารให้เสร็จก่อนกดยืนยันค่ะ';
       this.step2SubmitError = waitMsg;
+      const host = document.getElementById('step2-checklist-container');
+      if (host) {
+        host.innerHTML = this.renderStep2ChecklistBoxHtml();
+      }
       showToast(waitMsg, 'warning');
+      requestAnimationFrame(() => {
+        document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
     if (!this.validateBookingInputs(settings)) {
@@ -4214,7 +4242,7 @@ export class CustomerController {
     });
 
     root.querySelector('#catalog-queue-date-input')?.addEventListener('change', (e) => {
-      this.dateKey = (e.currentTarget as HTMLInputElement).value || getTodayDateKey();
+      this.dateKey = this.normalizeDateKeyInput((e.currentTarget as HTMLInputElement).value);
       this.snapToFirstAvailableSlot(cameras);
       this.onStateChange();
     });
@@ -4283,7 +4311,7 @@ export class CustomerController {
     });
 
     root.querySelector('#booking-date-input')?.addEventListener('change', (e) => {
-      this.dateKey = (e.currentTarget as HTMLInputElement).value || getTodayDateKey();
+      this.dateKey = this.normalizeDateKeyInput((e.currentTarget as HTMLInputElement).value);
       this.snapToFirstAvailableSlot(cameras);
       this.onStateChange();
     });
@@ -4639,13 +4667,39 @@ export class CustomerController {
       });
     });
 
+    const guideToLiabilityCheckbox = () => {
+      const msg = 'กรุณาติ๊กยอมรับชดใช้ค่าเสียหายในการเช่าด้านบนก่อน จึงจะส่งเอกสารได้';
+      this.step2SubmitError = msg;
+      const checklistHost = root.querySelector('#step2-checklist-container');
+      if (checklistHost) {
+        checklistHost.innerHTML = this.renderStep2ChecklistBoxHtml();
+      }
+      showToast(msg, 'warning');
+      const gateBox = root.querySelector('#damage-liability-gate-box') as HTMLElement | null;
+      const checkbox = root.querySelector('[name="damageLiabilityAccepted"]') as HTMLInputElement | null;
+      if (gateBox) {
+        gateBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        gateBox.classList.add('ring-4', 'ring-[#B9375E]/40');
+        setTimeout(() => {
+          gateBox.classList.remove('ring-4', 'ring-[#B9375E]/40');
+        }, 1800);
+      }
+      if (checkbox && typeof checkbox.focus === 'function') {
+        try {
+          checkbox.focus({ preventScroll: true });
+        } catch {
+          // Ignore focus errors on older WebViews
+        }
+      }
+    };
+
     root.querySelectorAll<HTMLElement>('[data-locked-upload]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        showToast('กรุณาติ๊กยอมรับชดใช้ค่าเสียหายในการเช่าด้านบนก่อน จึงจะส่งเอกสารได้', 'warning');
+        guideToLiabilityCheckbox();
       });
     });
 
-    // Document uploads (hardware-accelerated compression + instant visual feedback)
+    // Document uploads (hardware-accelerated compression + cross-device WebView fallback)
     root.querySelectorAll<HTMLInputElement>('[data-upload-doc]').forEach((input) => {
       input.addEventListener('change', async () => {
         if (this.bookingStep === 2) {
@@ -4653,7 +4707,7 @@ export class CustomerController {
         }
         if (!this.damageLiabilityAccepted) {
           input.value = '';
-          showToast('กรุณาติ๊กยอมรับชดใช้ค่าเสียหายในการเช่าด้านบนก่อน จึงจะส่งเอกสารได้', 'warning');
+          guideToLiabilityCheckbox();
           return;
         }
         const file = input.files?.[0];
@@ -4674,7 +4728,7 @@ export class CustomerController {
                   reject(
                     new Error('ใช้เวลาย่อรูปนานเกินไป กรุณาแคปหน้าจอรูปภาพหรือเลือกไฟล์ JPG แล้วลองใหม่ค่ะ'),
                   ),
-                15000,
+                20000,
               ),
             ),
           ]);

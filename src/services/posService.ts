@@ -495,75 +495,213 @@ function canvasToJpegDataUrlAsync(
   canvas: HTMLCanvasElement,
   quality: number,
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (typeof canvas.toBlob === 'function') {
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            try {
-              resolve(canvas.toDataURL('image/jpeg', quality));
-            } catch (err) {
-              reject(err instanceof Error ? err : new Error('ไม่สามารถแปลงรูปภาพได้'));
-            }
-            return;
-          }
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string') {
-              resolve(reader.result);
-            } else {
-              reject(new Error('ไม่สามารถอ่านผลลัพธ์รูปภาพได้'));
-            }
-          };
-          reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
-          reader.readAsDataURL(blob);
-        },
-        'image/jpeg',
-        quality,
-      );
-      return;
-    }
+  const fallbackToDataUrl = (resolve: (val: string) => void, reject: (err: Error) => void) => {
     try {
-      resolve(canvas.toDataURL('image/jpeg', quality));
+      const out = canvas.toDataURL('image/jpeg', quality);
+      if (out && out.startsWith('data:image/') && out.length >= 20) {
+        resolve(out);
+      } else {
+        reject(new Error('ไม่สามารถแปลงรูปภาพได้ กรุณาลองเลือกไฟล์ JPG หรือ PNG ใหม่ค่ะ'));
+      }
     } catch (err) {
       reject(err instanceof Error ? err : new Error('ไม่สามารถแปลงรูปภาพได้'));
     }
+  };
+
+  return new Promise((resolve, reject) => {
+    if (typeof canvas.toBlob === 'function') {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        fallbackToDataUrl(resolve, reject);
+      }, 4000);
+
+      try {
+        canvas.toBlob(
+          (blob) => {
+            if (settled) return;
+            if (!blob) {
+              settled = true;
+              clearTimeout(timer);
+              fallbackToDataUrl(resolve, reject);
+              return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+                resolve(reader.result);
+              } else {
+                fallbackToDataUrl(resolve, reject);
+              }
+            };
+            reader.onerror = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              fallbackToDataUrl(resolve, reject);
+            };
+            reader.readAsDataURL(blob);
+          },
+          'image/jpeg',
+          quality,
+        );
+      } catch {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          fallbackToDataUrl(resolve, reject);
+        }
+      }
+      return;
+    }
+    fallbackToDataUrl(resolve, reject);
   });
 }
 
-function loadImageElement(file: File, timeoutMs = 12000): Promise<HTMLImageElement> {
+function loadImageFromSrc(src: string, timeoutMs: number): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
     const img = new Image();
     let settled = false;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      cleanup();
-      reject(new Error('ใช้เวลาอ่านไฟล์รูปนานเกินไป กรุณาเลือกไฟล์ JPG หรือ PNG ขนาดเล็กลงค่ะ'));
+      reject(new Error('ใช้เวลาอ่านไฟล์รูปนานเกินไป'));
     }, timeoutMs);
-    const cleanup = () => {
-      clearTimeout(timer);
-      try {
-        URL.revokeObjectURL(objectUrl);
-      } catch {
-        // Ignore revoke errors
-      }
-    };
     img.onerror = () => {
       if (settled) return;
       settled = true;
-      cleanup();
-      reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาเลือกไฟล์ JPG หรือ PNG'));
+      clearTimeout(timer);
+      reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
     };
     img.onload = () => {
       if (settled) return;
       settled = true;
-      cleanup();
+      clearTimeout(timer);
+      if ((img.naturalWidth || img.width) <= 0 || (img.naturalHeight || img.height) <= 0) {
+        reject(new Error('ขนาดรูปภาพไม่ถูกต้อง'));
+        return;
+      }
       resolve(img);
     };
-    img.src = objectUrl;
+    img.src = src;
   });
+}
+
+function readFileAsDataUrl(file: File, timeoutMs = 8000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        reader.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      reject(new Error('ใช้เวลาอ่านไฟล์รูปนานเกินไป'));
+    }, timeoutMs);
+    reader.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (typeof reader.result === 'string' && reader.result.length > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('ไม่สามารถอ่านข้อมูลรูปภาพได้'));
+      }
+    };
+    reader.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function loadImageElement(file: File, timeoutMs = 12000): Promise<HTMLImageElement> {
+  const perAttemptMs = Math.max(4000, Math.round(timeoutMs * 0.6));
+  // Attempt 1: object URL (fast, low memory)
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    let objectUrl = '';
+    try {
+      objectUrl = URL.createObjectURL(file);
+      const img = await loadImageFromSrc(objectUrl, perAttemptMs);
+      return img;
+    } catch {
+      // Fall through to FileReader fallback for LINE / Instagram / Android WebViews
+    } finally {
+      if (objectUrl) {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          // Ignore revoke errors
+        }
+      }
+    }
+  }
+
+  // Attempt 2: FileReader data URL fallback (works on WebViews that block blob: image decoding)
+  try {
+    const dataUrl = await readFileAsDataUrl(file, perAttemptMs);
+    return await loadImageFromSrc(dataUrl, perAttemptMs);
+  } catch {
+    throw new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาแคปหน้าจอรูปแล้วเลือกใหม่อีกครั้งค่ะ');
+  }
+}
+
+async function createImageBitmapWithTimeout(
+  file: File,
+  resizeWidth: number,
+  timeoutMs = 4000,
+): Promise<ImageBitmap> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const bitmapPromise = createImageBitmap(file, {
+    resizeWidth,
+    resizeQuality: 'medium',
+  });
+  try {
+    const bitmap = await Promise.race([
+      bitmapPromise,
+      new Promise<ImageBitmap>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(new Error('createImageBitmap timeout'));
+        }, timeoutMs);
+      }),
+    ]);
+    if (bitmap.width <= 0 || bitmap.height <= 0) {
+      try {
+        bitmap.close();
+      } catch {
+        // Ignore close errors
+      }
+      throw new Error('createImageBitmap returned empty dimensions');
+    }
+    return bitmap;
+  } catch (err) {
+    if (timedOut) {
+      void bitmapPromise
+        .then((lateBitmap) => {
+          try {
+            lateBitmap.close();
+          } catch {
+            // Ignore late close errors
+          }
+        })
+        .catch(() => {});
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function compressImageToDataUrl(
@@ -581,10 +719,7 @@ export async function compressImageToDataUrl(
   if (typeof createImageBitmap === 'function') {
     try {
       const preTarget = Math.max(maxDim, 640);
-      bitmap = await createImageBitmap(file, {
-        resizeWidth: preTarget,
-        resizeQuality: 'medium',
-      });
+      bitmap = await createImageBitmapWithTimeout(file, preTarget, 4000);
       source = bitmap;
       srcWidth = bitmap.width;
       srcHeight = bitmap.height;
@@ -600,6 +735,15 @@ export async function compressImageToDataUrl(
     source = img;
     srcWidth = img.naturalWidth || img.width;
     srcHeight = img.naturalHeight || img.height;
+  }
+
+  if (srcWidth <= 0 || srcHeight <= 0) {
+    try {
+      bitmap?.close();
+    } catch {
+      // Ignore bitmap close errors
+    }
+    throw new Error('ไม่สามารถอ่านขนาดรูปภาพได้ กรุณาแคปหน้าจอรูปแล้วเลือกใหม่อีกครั้งค่ะ');
   }
 
   try {
@@ -626,7 +770,8 @@ export async function compressImageToDataUrl(
       }
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
 
       if (stampText && stampText.trim()) {
@@ -648,6 +793,9 @@ export async function compressImageToDataUrl(
       }
 
       const out = await canvasToJpegDataUrlAsync(canvas, q);
+      if (!out || !out.startsWith('data:image/') || out.length < 20) {
+        throw new Error('ไฟล์รูปภาพไม่สมบูรณ์ กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+      }
       if (out.length <= maxDataUrlLen) {
         return out;
       }
