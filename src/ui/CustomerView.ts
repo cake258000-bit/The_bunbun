@@ -3744,12 +3744,24 @@ export class CustomerController {
 
   private renderStep2ChecklistBoxHtml(): string {
     const missingItems = this.getStep2MissingItems();
+    const settings = this.getSettings();
+    const fallbackLineUrl = `https://line.me/R/ti/p/${encodeURIComponent(settings.lineId)}`;
     return `
       ${
         this.step2SubmitError
-          ? `<div id="step2-submit-alert" role="alert" class="rounded-2xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 space-y-1">
-              <p>⚠️ ยังยืนยันคิวไม่ได้:</p>
-              <p class="font-medium leading-relaxed">${escapeHtml(this.step2SubmitError)}</p>
+          ? `<div id="step2-submit-alert" role="alert" class="rounded-2xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 space-y-2.5">
+              <div class="space-y-1">
+                <p>⚠️ ยังยืนยันคิวไม่ได้:</p>
+                <p class="font-medium leading-relaxed break-words">${escapeHtml(this.step2SubmitError)}</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-rose-200/80">
+                <button type="button" data-fallback-line-booking="1" class="rounded-full bg-[#06C755] px-4 py-2 text-[11px] font-semibold text-white hover:bg-[#05b14c] touch-manipulation cursor-pointer">
+                  คัดลอกข้อมูลส่งให้ร้านทาง LINE
+                </button>
+                <a href="${escapeHtml(fallbackLineUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-full border border-[#06C755] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#059440] hover:bg-emerald-50">
+                  เปิด LINE ${escapeHtml(settings.lineId)} ↗
+                </a>
+              </div>
             </div>`
           : ''
       }
@@ -4922,6 +4934,30 @@ export class CustomerController {
         void copySafe(window.location.href, 'คัดลอกลิงก์แล้ว กรุณาเปิดใน Safari หรือ Chrome ค่ะ');
       });
       root.querySelector('#step2-checklist-container')?.addEventListener('click', (ev) => {
+        const lineBtn = (ev.target as HTMLElement | null)?.closest('[data-fallback-line-booking]') as HTMLElement | null;
+        if (lineBtn) {
+          this.syncStep3FormFields(root);
+          const cam = this.getSelectedCamera();
+          const pricingNow = this.computePricing(cam, this.loyaltySummary, settings);
+          const msgLines = [
+            `ขอจองคิวกล้อง (${settings.shopName})`,
+            `รุ่นกล้อง: ${cam.name}`,
+            `วันที่รับ: ${this.dateKey} เวลา ${String(this.startHour).padStart(2, '0')}:${String(this.startMinute).padStart(2, '0')} น.`,
+            `ระยะเวลา: ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'} (คืน ${pricingNow.returnDateKey} ${pricingNow.returnHourLabel} น.)`,
+            `วิธีรับกล้อง: ${getHandoffLabel(this.handoffMethod)}`,
+            `ชื่อ: ${this.customerName || '-'}`,
+            `เบอร์: ${this.phone || '-'} | ผู้ปกครอง: ${this.guardianPhone || '-'}`,
+            `IG: ${this.socialHandle || '-'} | FB: ${this.facebookHandle || '-'}`,
+            `ที่อยู่/หมายเหตุ: ${this.customerAddress || '-'}`,
+            `ยอดรวม: ${formatTHB(pricingNow.totalPrice)} (รวมมัดจำ ${formatTHB(pricingNow.depositFee)})`,
+            this.step2SubmitError ? `หมายเหตุระบบ: ${this.step2SubmitError}` : '',
+          ].filter(Boolean);
+          void copySafe(
+            msgLines.join('\n'),
+            `คัดลอกข้อมูลคิวแล้ว กดเปิด LINE ${settings.lineId} ส่งให้ร้านพร้อมรูปสลิปได้เลยค่ะ`,
+          );
+          return;
+        }
         const jumpBtn = (ev.target as HTMLElement | null)?.closest('[data-jump-missing]') as HTMLElement | null;
         if (!jumpBtn) return;
         const target = jumpBtn.dataset.jumpMissing || '';

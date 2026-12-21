@@ -1874,6 +1874,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
             imgLens: [cleanIdCard.length, cleanSelfie.length, cleanSlip.length],
             totalDocChars,
           });
+          const kb = (n: number) => `${Math.round(n / 1024)}K`;
+          const diagCode = `${cam.id}|${input.dateKey}|${firestoreBookingDoc.durationCount}${input.rentalType[0]}|${input.handoffMethod}|kyc=${kycReusedFlag ? 1 : 0}|pts=${safePointsRedeemed}|img=${kb(cleanIdCard.length)}/${kb(cleanSelfie.length)}/${kb(cleanSlip.length)}|p=${cleanPhone.length}/${cleanGuardian.length}`;
+          throw new Error(
+            `ไม่สามารถบันทึกคิวลงระบบได้ชั่วคราว [write/bookings: ${diagCode}] — กรุณากดปุ่มคัดลอกส่งเข้า LINE ร้านด้านล่าง หรือแคปหน้าจอนี้ส่งให้ร้านช่วยลงคิวให้ทันทีค่ะ`,
+          );
         } catch (diagErr) {
           if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
             throw diagErr;
