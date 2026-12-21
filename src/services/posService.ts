@@ -2913,6 +2913,40 @@ export async function fetchBookingsPageAdmin(): Promise<{
   return { orders, lastDoc: null, hasMore: false };
 }
 
+export function subscribeBookingsAdmin(
+  onUpdate: (orders: BookingOrder[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  if (!db || !isAdminSessionUnlocked()) {
+    return () => {};
+  }
+  const q = query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(120));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const orders: BookingOrder[] = snap.docs
+        .map((d) => {
+          const raw = d.data() as BookingOrder;
+          return {
+            ...raw,
+            id: d.id,
+            createdAt: tsToIso(raw.createdAt),
+            updatedAt: tsToIso(raw.updatedAt),
+          };
+        })
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onUpdate(orders);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.LIST, 'bookings');
+      }
+    },
+  );
+}
+
 export async function fetchAllSlotsAdmin(): Promise<AvailabilitySlot[]> {
   assertAdminUnlocked();
   if (db) {

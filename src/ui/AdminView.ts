@@ -47,6 +47,7 @@ import {
   setAdminPin,
   setAdminSessionUnlocked,
   STORE_MAP_URL,
+  subscribeBookingsAdmin,
   syncPosterCatalogAdmin,
   toggleCameraActiveAdmin,
   updateBookingStatusAdmin,
@@ -197,6 +198,7 @@ export class AdminController {
   private pendingGmailConfirm: PendingGmailConfirmation | null = null;
   private gmailActionBusy = false;
   private gmailAuthUnsub: (() => void) | null = null;
+  private bookingsUnsub: (() => void) | null = null;
 
   private orders: BookingOrder[] = [];
   private ordersLastDoc: unknown | null = null;
@@ -359,12 +361,65 @@ export class AdminController {
       },
     );
 
+    if (this.bookingsUnsub) {
+      this.bookingsUnsub();
+      this.bookingsUnsub = null;
+    }
+    this.bookingsUnsub = subscribeBookingsAdmin(
+      (liveOrders) => {
+        const existingById = new Map(this.orders.map((o) => [o.id, o]));
+        const merged = liveOrders.map((raw) => {
+          const prev = existingById.get(raw.id);
+          if (!prev) return raw;
+          return {
+            ...raw,
+            unitPhotoUrls: prev.unitPhotoUrls ?? raw.unitPhotoUrls,
+            unitPhotoCapturedAt: prev.unitPhotoCapturedAt || raw.unitPhotoCapturedAt,
+            pickupPhotoUrl: raw.pickupPhotoUrl || prev.pickupPhotoUrl,
+            pickupPhotoAt: raw.pickupPhotoAt || prev.pickupPhotoAt,
+            returnPhotoUrl: raw.returnPhotoUrl || prev.returnPhotoUrl,
+            returnPhotoAt: raw.returnPhotoAt || prev.returnPhotoAt,
+          };
+        });
+        const currentPending = merged.filter((o) => o.status === 'pending');
+        if (this.initialOrdersLoaded) {
+          const newIncoming = currentPending.filter((o) => !this.knownPendingIds.has(o.id));
+          if (newIncoming.length > 0) {
+            playBunnyAlertChime();
+            const first = newIncoming[0];
+            showToast(
+              `🔔 มีคิวจองใหม่เข้ามา ${newIncoming.length} รายการ! (${first.cameraName} · ${first.customerName || 'ลูกค้าใหม่'})`,
+              'pink',
+            );
+            void this.onRefreshPublicData?.({ availability: true });
+          }
+        }
+        this.orders = merged;
+        if (this.inspectedOrder) {
+          const updatedInspected = merged.find((o) => o.id === this.inspectedOrder?.id);
+          if (updatedInspected) {
+            this.inspectedOrder = updatedInspected;
+          }
+        }
+        this.knownPendingIds = new Set(currentPending.map((o) => o.id));
+        this.initialOrdersLoaded = true;
+        this.onStateChange();
+      },
+      (err) => {
+        showToast(formatFriendlyError(err, 'ซิงก์รายการคิวแบบเรียลไทม์ไม่สำเร็จ'), 'warning');
+      },
+    );
+
     if (!this.initialOrdersLoaded) {
       void this.loadBookingsPage(true);
     }
   }
 
   stopAdminSubscriptions(): void {
+    if (this.bookingsUnsub) {
+      this.bookingsUnsub();
+      this.bookingsUnsub = null;
+    }
     if (this.gmailAuthUnsub) {
       this.gmailAuthUnsub();
       this.gmailAuthUnsub = null;
@@ -375,6 +430,7 @@ export class AdminController {
     this.selectedGmailId = null;
     this.pendingGmailConfirm = null;
     this.initialOrdersLoaded = false;
+    this.knownPendingIds = new Set<string>();
     this.membersLoaded = false;
     this.ordersLastDoc = null;
     this.membersLastDoc = null;
