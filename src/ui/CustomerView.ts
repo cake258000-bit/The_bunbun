@@ -848,6 +848,15 @@ export class CustomerController {
     if (this.bookingStep === 1) {
       return `
         <div class="space-y-6">
+          <div class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2.5">
+            <span class="leading-relaxed">
+              <strong>แนะนำก่อนลงคิว:</strong> เปิดเว็บใน <strong>Safari (iPhone)</strong> หรือ <strong>Chrome (Android)</strong> เพื่อความเสถียร — หากเปิดผ่านในแอป IG / LINE / Facebook / TikTok อาจแนบรูปและลงคิวไม่ได้ค่ะ
+            </span>
+            <button type="button" data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">
+              คัดลอกลิงก์
+            </button>
+          </div>
+
           <!-- Step 1A: Quick Horizontal Camera Picker -->
           <div class="space-y-3 border-b border-[#F2DCE4] pb-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1727,17 +1736,14 @@ export class CustomerController {
           </div>
         </div>
 
-        ${
-          typeof navigator !== 'undefined' &&
-          /Line\/|FBAN|FBAV|Instagram|TikTok|BytedanceWebview/i.test(navigator.userAgent || '')
-            ? `<div class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
-                <span><strong>เปิดจากในแอป (LINE/IG/TikTok):</strong> หากแนบรูปหรือกดยืนยันไม่ติด แนะนำกดคัดลอกลิงก์ไปเปิดใน <strong>Safari / Chrome</strong> ค่ะ</span>
-                <button type="button" id="copy-page-url-btn" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap touch-manipulation">
-                  คัดลอกลิงก์เว็บ
-                </button>
-              </div>`
-            : ''
-        }
+        <div class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2.5">
+          <span class="leading-relaxed">
+            <strong>สำคัญก่อนส่งเอกสาร:</strong> เพื่อไม่ให้ลงคิวไม่ติด กรุณาเปิดหน้าเว็บด้วย <strong>Safari (iPhone)</strong> หรือ <strong>Chrome (Android)</strong> — หลีกเลี่ยงการส่งเอกสารผ่านในแอป IG / LINE / Facebook / TikTok ค่ะ
+          </span>
+          <button type="button" id="copy-page-url-btn" data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">
+            คัดลอกลิงก์เว็บ
+          </button>
+        </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Left: Liability Gate + Document Uploads + Rules & Checkboxes -->
@@ -1990,6 +1996,19 @@ export class CustomerController {
             </div>
           </div>
         </header>
+
+        <!-- Always-visible Stable Browser Notice -->
+        <div class="border-b border-amber-300 bg-amber-50 text-amber-950">
+          <div class="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2.5 text-xs">
+            <p class="leading-snug">
+              <strong>⚠️ แนะนำให้เปิดผ่าน Safari (iPhone) หรือ Chrome (Android) เท่านั้น</strong>
+              — เพื่อความเสถียรในการแนบรูปและจองคิว หากเปิดผ่านในแอป IG / LINE / Facebook / TikTok อาจลงคิวไม่ได้ค่ะ
+            </p>
+            <button type="button" data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">
+              คัดลอกลิงก์
+            </button>
+          </div>
+        </div>
 
         <!-- Editorial Boutique Hero Section -->
         <section class="border-b border-[#EBCBD6] bg-gradient-to-b from-[#FFF9FB] to-[#FCF0F4]">
@@ -4147,6 +4166,12 @@ export class CustomerController {
       }
     };
 
+    root.querySelectorAll<HTMLElement>('[data-copy-page-url]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void copySafe(window.location.href, 'คัดลอกลิงก์แล้ว กรุณาวางเปิดใน Safari หรือ Chrome ค่ะ');
+      });
+    });
+
     root.querySelector('#inapp-copy-url-btn')?.addEventListener('click', (e) => {
       const btn = e.currentTarget as HTMLElement;
       const url = btn.dataset.copyUrl || window.location.href;
@@ -5032,9 +5057,6 @@ export class CustomerController {
         this.pdpaConsentAccepted = true;
         this.step2SubmitError = '';
         this.onStateChange();
-      });
-      root.querySelector('#copy-page-url-btn')?.addEventListener('click', () => {
-        void copySafe(window.location.href, 'คัดลอกลิงก์แล้ว กรุณาเปิดใน Safari หรือ Chrome ค่ะ');
       });
       root.querySelector('#step2-checklist-container')?.addEventListener('click', (ev) => {
         const lineBtn = (ev.target as HTMLElement | null)?.closest('[data-fallback-line-booking]') as HTMLElement | null;
