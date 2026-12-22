@@ -118,6 +118,7 @@ export class CustomerController {
   private previewPhotoUrl: string | null = null;
   private previewPhotoTitle = '';
   private usageGuideTab: 'steps' | 'policy' = 'steps';
+  private inAppBrowserWarningDismissed = false;
 
   // Form drafts (kept only in memory during active booking)
   private customerName = '';
@@ -1963,6 +1964,7 @@ export class CustomerController {
 
     return `
       <div class="min-h-screen overflow-x-hidden bg-[#FCF0F4] text-[#23191E]">
+        ${this.renderInAppBrowserModal()}
         <!-- Top Navigation Bar (Strict 3-zone contract) -->
         <header class="sticky top-0 z-30 border-b border-[#EBCBD6] bg-[#FCF0F4]/95 backdrop-blur-md">
           <div class="mx-auto flex max-w-[1320px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 py-3.5">
@@ -3630,6 +3632,73 @@ export class CustomerController {
     `;
   }
 
+  private getInAppBrowserName(): string | null {
+    if (typeof navigator === 'undefined') return null;
+    const ua = navigator.userAgent || '';
+    if (/Instagram/i.test(ua)) return 'Instagram';
+    if (/Line\//i.test(ua)) return 'LINE';
+    if (/FBAN|FBAV/i.test(ua)) return 'Facebook';
+    if (/TikTok|BytedanceWebview|musical_ly/i.test(ua)) return 'TikTok';
+    return null;
+  }
+
+  private renderInAppBrowserModal(): string {
+    if (this.inAppBrowserWarningDismissed) return '';
+    const appName = this.getInAppBrowserName();
+    if (!appName) return '';
+    const isLine = appName === 'LINE';
+    let externalLineUrl = '';
+    if (isLine && typeof window !== 'undefined') {
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('openExternalBrowser', '1');
+        externalLineUrl = u.toString();
+      } catch {
+        externalLineUrl = '';
+      }
+    }
+    const cleanUrl = typeof window !== 'undefined' ? window.location.href : '';
+    return `
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#23191E]/80 backdrop-blur-sm p-4">
+        <div class="w-full max-w-md rounded-3xl border border-[#DFB9C7] bg-[#FFF9FB] p-6 shadow-2xl space-y-4 text-center">
+          <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-800 text-xl font-bold">
+            !
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-[#B9375E]">คุณเปิดเว็บผ่านแอป ${escapeHtml(appName)}</p>
+            <h2 class="font-display text-xl font-bold text-[#23191E]">
+              กรุณาเปิดใน Safari หรือ Chrome
+            </h2>
+            <p class="text-xs text-[#5A444E] leading-relaxed">
+              การเปิดผ่านเบราว์เซอร์ในแอป ${escapeHtml(appName)} อาจทำให้แนบรูปเอกสาร ย่อรูป หรือกดยืนยันคิวไม่ติดค่ะ
+            </p>
+          </div>
+
+          <div class="rounded-2xl border border-[#EBCBD6] bg-white p-3.5 text-left text-xs text-[#4A353F] space-y-2">
+            <p><strong>iPhone (Safari):</strong> กดปุ่ม <strong>•••</strong> มุมขวาบน → เลือก <strong>“เปิดใน Safari”</strong></p>
+            <p><strong>Android (Chrome):</strong> กดปุ่ม <strong>⋮</strong> มุมขวาบน → เลือก <strong>“เปิดใน Chrome”</strong></p>
+          </div>
+
+          <div class="space-y-2.5 pt-1">
+            ${
+              isLine && externalLineUrl
+                ? `<a href="${escapeHtml(externalLineUrl)}" class="block w-full min-h-[48px] rounded-full bg-[#B9375E] px-5 py-3 text-sm font-semibold text-white hover:bg-[#9E2B4D] transition-colors">
+                    เปิดใน Safari / Chrome ทันที ↗
+                  </a>`
+                : ''
+            }
+            <button type="button" id="inapp-copy-url-btn" data-copy-url="${escapeHtml(cleanUrl)}" class="w-full min-h-[48px] rounded-full ${isLine && externalLineUrl ? 'border border-[#B9375E] bg-white text-[#B9375E] hover:bg-[#FFF5F8]' : 'bg-[#B9375E] text-white hover:bg-[#9E2B4D]'} px-5 py-3 text-sm font-semibold transition-colors touch-manipulation">
+              คัดลอกลิงก์ไปเปิดใน Safari / Chrome
+            </button>
+            <button type="button" id="inapp-dismiss-btn" class="w-full py-2 text-xs font-medium text-[#6E5660] hover:text-[#23191E] underline underline-offset-4">
+              ดูเว็บต่อในแอปนี้ (อาจส่งเอกสารไม่ติด)
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private renderUploadCard(
     key: 'idCard' | 'selfie' | 'slip',
     label: string,
@@ -4045,15 +4114,49 @@ export class CustomerController {
       }
     });
 
-    // Safe clipboard copy helper
+    // Safe clipboard copy helper with WebView textarea fallback
     const copySafe = async (text: string, okMsg: string) => {
       try {
-        await navigator.clipboard.writeText(text);
-        showToast(okMsg, 'success');
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          showToast(okMsg, 'success');
+          return;
+        }
       } catch {
-        showToast('เบราว์เซอร์บล็อกการคัดลอกอัตโนมัติ กรุณาแตะค้างเพื่อคัดลอก', 'warning');
+        // Fallback below for Instagram / LINE / TikTok WebViews
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'true');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      try {
+        const ok = document.execCommand('copy');
+        if (ok) {
+          showToast(okMsg, 'success');
+        } else {
+          showToast('กรุณาแตะค้างที่ลิงก์หรือกด ••• มุมขวาบนเพื่อเปิดใน Safari / Chrome ค่ะ', 'warning');
+        }
+      } catch {
+        showToast('กรุณาแตะค้างที่ลิงก์หรือกด ••• มุมขวาบนเพื่อเปิดใน Safari / Chrome ค่ะ', 'warning');
+      } finally {
+        ta.remove();
       }
     };
+
+    root.querySelector('#inapp-copy-url-btn')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLElement;
+      const url = btn.dataset.copyUrl || window.location.href;
+      void copySafe(url, 'คัดลอกลิงก์แล้ว กรุณาวางเปิดใน Safari หรือ Chrome ค่ะ');
+    });
+
+    root.querySelector('#inapp-dismiss-btn')?.addEventListener('click', () => {
+      this.inAppBrowserWarningDismissed = true;
+      this.onStateChange();
+    });
 
     root.querySelectorAll<HTMLElement>('[data-copy-promptpay]').forEach((btn) => {
       btn.addEventListener('click', () => {

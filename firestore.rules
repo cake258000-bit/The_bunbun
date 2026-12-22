@@ -8,7 +8,9 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
+        && 'email_verified' in request.auth.token
         && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
         && request.auth.token.email == 'cake.258000@gmail.com';
     }
 

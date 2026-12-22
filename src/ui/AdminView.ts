@@ -1188,6 +1188,9 @@ export class AdminController {
                                           กดจบงาน · คืนมัดจำ &amp; ลบคิว
                                         </button>`
                                   }
+                                  <button type="button" data-copy-return-time="${escapeHtml(o.id)}" class="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 whitespace-nowrap">
+                                    คัดลอกเวลาคืน
+                                  </button>
                                   <button type="button" data-inspect-order="${escapeHtml(o.id)}" class="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-200 hover:border-[#FF4D8D] whitespace-nowrap">
                                     ตรวจรูป / รายละเอียด
                                   </button>
@@ -1343,6 +1346,9 @@ export class AdminController {
                             <input type="file" accept="image/*" multiple data-upload-order-unit-photos="${escapeHtml(o.id)}" ${isBusy || unitPhotos.length >= BLUEPRINT_LIMITS.realCameraImagesMaxCount ? 'disabled' : ''} class="hidden" />
                           </label>`;
                         })()}
+                        <button type="button" data-copy-return-time="${escapeHtml(o.id)}" class="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 whitespace-nowrap">
+                          คัดลอกเวลาคืน
+                        </button>
                         <button type="button" data-edit-order-queue="${escapeHtml(o.id)}" class="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-[#FF4D8D] whitespace-nowrap">
                           แก้ไขคิว
                         </button>
@@ -2440,6 +2446,39 @@ export class AdminController {
     `;
   }
 
+  private buildReturnReminderMessage(o: BookingOrder): string {
+    const settings = this.getSettings();
+    const fmtIso = (iso: string): string => {
+      const clean = String(iso || '').trim();
+      const [datePart, timePart = ''] = clean.split('T');
+      const hhmm = timePart.slice(0, 5);
+      const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart || '');
+      const dateDisplay = dateMatch ? `${dateMatch[3]}/${dateMatch[2]}/${dateMatch[1]}` : datePart;
+      return hhmm ? `${dateDisplay} เวลา ${hhmm} น.` : dateDisplay;
+    };
+    const dep = getDepositStatusMeta(o);
+    const durLabel = `${o.durationCount} ${o.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'}`;
+    const startText = fmtIso(o.startIso);
+    const endText = fmtIso(o.endIso);
+    const endDatePart = String(o.endIso || '').split('T')[0] || o.dateKey;
+    const endDateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endDatePart);
+    const endDateDisplay = endDateMatch ? `${endDateMatch[3]}/${endDateMatch[2]}/${endDateMatch[1]}` : endDatePart;
+    const lines = [
+      `แจ้งกำหนดรับ–คืนกล้อง (${settings.shopName})`,
+      `รหัสตั๋ว: #${o.id.toUpperCase()}`,
+      `ผู้เช่า: ${o.customerName || '-'}`,
+      `รุ่นกล้อง: ${o.cameraName} (${durLabel})`,
+      `วิธีรับกล้อง: ${getHandoffLabel(o.handoffMethod)}`,
+      `เวลารับกล้อง: ${startText}`,
+      `⏰ กำหนดคืนกล้อง: ${endText}`,
+      o.handoffMethod === 'shipping'
+        ? `กรุณาส่งพัสดุคืนก่อน 15:30 น. วันที่ ${endDateDisplay} ที่ขนส่งใกล้บ้านนะคะ`
+        : 'ต้องการต่อเวลาแจ้งล่วงหน้าอย่างน้อย 10 นาที • ส่งช้าได้ไม่เกิน 30 นาทีนะคะ',
+      `ถ่ายรูปตอนรับและตอนคืนกล้องส่งในเว็บเพื่อรับมัดจำ ${formatTHB(dep.depositAmount)} คืนค่ะ`,
+    ];
+    return lines.join('\n');
+  }
+
   private renderInspectOrderModal(): string {
     const o = this.inspectedOrder;
     if (!o) return '';
@@ -2485,11 +2524,16 @@ export class AdminController {
               <p class="text-xs text-zinc-400">พร้อมส่งตั๋ว LINE: ${o.lineContacted ? 'ใช่' : 'ยังไม่ยืนยัน'} · ยอมชดใช้หากเสียหาย: <span class="${o.damageLiabilityAccepted ? 'text-emerald-300 font-semibold' : 'text-amber-300'}">${o.damageLiabilityAccepted ? 'ติ๊กยอมรับแล้ว ✓' : 'ตรวจสอบ'}</span> · กฎ/PDPA: ${o.rulesAccepted && o.pdpaConsentAccepted ? 'ครบถ้วน' : 'ตรวจสอบ'}</p>
             </div>
             <div class="rounded-xl border border-white/10 bg-[#0B0A0D] p-4 space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-xs text-zinc-400">รายละเอียดการเช่า &amp; ยอดบิลรวมมัดจำ</p>
-                <button type="button" data-edit-order-queue="${escapeHtml(o.id)}" class="rounded-lg border border-[#FF4D8D]/40 bg-[#FF4D8D]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FF85B3] hover:bg-[#FF4D8D]/20">
-                  แก้ไขวัน / เวลา / กล้องคิว
-                </button>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-copy-return-time="${escapeHtml(o.id)}" class="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25">
+                    คัดลอกแจ้งเวลาคืน
+                  </button>
+                  <button type="button" data-edit-order-queue="${escapeHtml(o.id)}" class="rounded-lg border border-[#FF4D8D]/40 bg-[#FF4D8D]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FF85B3] hover:bg-[#FF4D8D]/20">
+                    แก้ไขวัน / เวลา / กล้องคิว
+                  </button>
+                </div>
               </div>
               <p class="font-semibold text-white">${escapeHtml(o.cameraName)}</p>
               <p class="text-xs text-zinc-300">แบบ ${o.rentalType === 'hourly' ? 'รายชั่วโมง' : 'รายวัน'} (${o.durationCount} ${o.rentalType === 'hourly' ? 'ชม.' : 'วัน'}) · แบตเสริม ${o.extraBatteries}${o.rentReflex ? ` · เช่า Reflex (${(o.reflexFee ?? 0) === 0 ? 'ฟรี 2 วัน+' : `+${formatTHB(o.reflexFee!)}`})` : ''}</p>
@@ -4173,6 +4217,40 @@ export class AdminController {
         const labelText = `ผู้รับ: ${o.customerName}\nโทร: ${o.phone}\nที่อยู่: ${o.customerAddress || '-'}`;
         await navigator.clipboard.writeText(labelText);
         showToast('คัดลอกชื่อ-เบอร์-ที่อยู่สำหรับจ่าหน้าพัสดุเรียบร้อย', 'success');
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-copy-return-time]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const orderId = btn.dataset.copyReturnTime || '';
+        const o =
+          this.orders.find((item) => item.id === orderId) ||
+          (this.inspectedOrder && this.inspectedOrder.id === orderId ? this.inspectedOrder : null);
+        if (!o) return;
+        const msg = this.buildReturnReminderMessage(o);
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(msg);
+          } else {
+            throw new Error('clipboard unavailable');
+          }
+          showToast(`คัดลอกแจ้งเวลาคืนกล้อง (${o.cameraName}) เรียบร้อยแล้ว`, 'success');
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = msg;
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            showToast(`คัดลอกแจ้งเวลาคืนกล้อง (${o.cameraName}) เรียบร้อยแล้ว`, 'success');
+          } catch {
+            showToast('คัดลอกไม่สำเร็จ กรุณาลองอีกครั้ง', 'error');
+          } finally {
+            ta.remove();
+          }
+        }
       });
     });
 

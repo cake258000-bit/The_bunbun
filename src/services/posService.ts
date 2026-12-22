@@ -1762,10 +1762,10 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       extraBatteries: Math.max(0, Math.min(BLUEPRINT_LIMITS.extraBatteriesMax, Math.round(extraBatteries))),
       rentReflex,
       reflexFee: Number.isFinite(reflexFee) ? Math.max(0, reflexFee) : 0,
-      freeKeychainGift,
+      freeKeychainGift: freeKeychainGift ? true : undefined,
       pointsRedeemed: safePointsRedeemed,
       promoCode: appliedPromoCode ? clampStr(appliedPromoCode, BLUEPRINT_LIMITS.promoCodeMax) : undefined,
-      usedFreeSixth: Boolean(canUseFreeSixth),
+      usedFreeSixth: canUseFreeSixth ? true : undefined,
       handoffMethod: input.handoffMethod,
       shippingFee: Number.isFinite(shippingFee) ? Math.max(0, shippingFee) : 0,
       deliveryStatus: 'preparing' as const,
@@ -1782,7 +1782,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       depositStatus: 'pending_verify' as const,
       idCardImage: cleanIdCard,
       selfieWithIdImage: cleanSelfie,
-      kycReused: kycReusedFlag,
+      kycReused: kycReusedFlag ? true : undefined,
       paymentSlipImage: cleanSlip,
       receiptToken,
       status: 'pending' as const,
@@ -1827,6 +1827,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
         throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปทั้ง 3 ใบแล้วแนบใหม่อีกครั้งค่ะ');
       }
       if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
+        let bookingCommitted = false;
         try {
           const freshCam = await getDoc(doc(db, 'cameras', cam.id));
           if (!freshCam.exists()) {
@@ -1856,40 +1857,103 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
           if (totalDocChars > 820000) {
             throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
           }
-          console.error('Booking permission-denied diag:', {
-            bookingId,
-            cameraId: cam.id,
-            dateKey: input.dateKey,
-            durationCount: firestoreBookingDoc.durationCount,
-            extraBatteries: firestoreBookingDoc.extraBatteries,
-            handoffMethod: input.handoffMethod,
-            kycReusedFlag,
-            pointsRedeemed: safePointsRedeemed,
-            usedFreeSixth: Boolean(canUseFreeSixth),
-            phoneLen: cleanPhone.length,
-            guardianLen: cleanGuardian.length,
-            socialLen: safeSocialHandle.length,
-            fbLen: safeFacebookHandle.length,
-            addrLen: String(firestoreBookingDoc.customerAddress || '').length,
-            imgLens: [cleanIdCard.length, cleanSelfie.length, cleanSlip.length],
-            totalDocChars,
-          });
-          const kb = (n: number) => `${Math.round(n / 1024)}K`;
-          const diagCode = `${cam.id}|${input.dateKey}|${firestoreBookingDoc.durationCount}${input.rentalType[0]}|${input.handoffMethod}|kyc=${kycReusedFlag ? 1 : 0}|pts=${safePointsRedeemed}|img=${kb(cleanIdCard.length)}/${kb(cleanSelfie.length)}/${kb(cleanSlip.length)}|p=${cleanPhone.length}/${cleanGuardian.length}`;
-          throw new Error(
-            `ไม่สามารถบันทึกคิวลงระบบได้ชั่วคราว [write/bookings: ${diagCode}] — กรุณากดปุ่มคัดลอกส่งเข้า LINE ร้านด้านล่าง หรือแคปหน้าจอนี้ส่งให้ร้านช่วยลงคิวให้ทันทีค่ะ`,
-          );
+
+          // Fallback path: write booking first, then slot sequentially so rules can evaluate exists() instead of existsAfter()
+          let stageFailed: 'bookings' | 'availability' | null = null;
+          let stageErrCode = '';
+          try {
+            await withTimeout(
+              setDoc(doc(db, 'bookings', bookingId), firestoreBookingDoc),
+              20000,
+              'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
+            );
+            bookingCommitted = true;
+          } catch (bkErr) {
+            stageFailed = 'bookings';
+            stageErrCode =
+              typeof bkErr === 'object' && bkErr !== null && 'code' in bkErr
+                ? String((bkErr as { code?: unknown }).code || '')
+                : bkErr instanceof Error
+                  ? bkErr.name
+                  : '';
+          }
+
+          if (bookingCommitted) {
+            try {
+              await withTimeout(
+                setDoc(doc(db, 'availability', slotId), firestoreSlotDoc),
+                15000,
+                'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
+              );
+            } catch (slotErr) {
+              console.warn('Booking saved but availability slot fallback failed:', {
+                bookingId,
+                slotId,
+                err: slotErr instanceof Error ? slotErr.message : String(slotErr),
+              });
+            }
+            // Booking is safely persisted in Firestore (and visible to Admin immediately)
+            stageFailed = null;
+          }
+
+          if (stageFailed) {
+            const addrLen = String(firestoreBookingDoc.customerAddress || '').length;
+            const authFlag = auth?.currentUser ? 1 : 0;
+            console.error('Booking permission-denied diag:', {
+              stageFailed,
+              stageErrCode,
+              authFlag,
+              bookingId,
+              cameraId: cam.id,
+              dateKey: input.dateKey,
+              startIso: dt.startIso,
+              endIso: dt.endIso,
+              durationCount: firestoreBookingDoc.durationCount,
+              extraBatteries: firestoreBookingDoc.extraBatteries,
+              handoffMethod: input.handoffMethod,
+              kycReusedFlag,
+              pointsRedeemed: safePointsRedeemed,
+              usedFreeSixth: Boolean(canUseFreeSixth),
+              subtotal: firestoreBookingDoc.subtotal,
+              discountAmount: firestoreBookingDoc.discountAmount,
+              totalPrice: firestoreBookingDoc.totalPrice,
+              depositAmount: firestoreBookingDoc.depositAmount,
+              phoneLen: cleanPhone.length,
+              guardianLen: cleanGuardian.length,
+              socialLen: safeSocialHandle.length,
+              fbLen: safeFacebookHandle.length,
+              nameLen: safeCustomerName.length,
+              addrLen,
+              imgLens: [cleanIdCard.length, cleanSelfie.length, cleanSlip.length],
+              totalDocChars,
+            });
+            const kb = (n: number) => `${Math.round(n / 1024)}K`;
+            const diagCode = `${cam.id}|${input.dateKey}|${firestoreBookingDoc.durationCount}${input.rentalType[0]}|${input.handoffMethod}|kyc=${kycReusedFlag ? 1 : 0}|pts=${safePointsRedeemed}|auth=${authFlag}|code=${stageErrCode || 'pd'}|img=${kb(cleanIdCard.length)}/${kb(cleanSelfie.length)}/${kb(cleanSlip.length)}|p=${cleanPhone.length}/${cleanGuardian.length}|n=${safeCustomerName.length}/${safeSocialHandle.length}/${safeFacebookHandle.length}/${addrLen}|t=${firestoreBookingDoc.totalPrice}`;
+            throw new Error(
+              `ไม่สามารถบันทึกคิวลงระบบได้ชั่วคราว [write/${stageFailed}: ${diagCode}] — กรุณากดปุ่มคัดลอกส่งเข้า LINE ร้านด้านล่าง หรือแคปหน้าจอนี้ส่งให้ร้านช่วยลงคิวให้ทันทีค่ะ`,
+            );
+          }
         } catch (diagErr) {
           if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
             throw diagErr;
           }
+          if (diagErr instanceof Error && diagErr.message.startsWith('ไม่สามารถบันทึกคิวลงระบบได้ชั่วคราว')) {
+            throw diagErr;
+          }
         }
+        if (!bookingCommitted) {
+          handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
+        }
+      } else {
+        handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
       }
-      handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
     }
 
     const orderForTicket: BookingOrder = {
       ...(firestoreBookingDoc as unknown as BookingOrder),
+      freeKeychainGift,
+      usedFreeSixth: Boolean(canUseFreeSixth),
+      kycReused: kycReusedFlag,
       createdAt: nowIso,
       updatedAt: nowIso,
     };

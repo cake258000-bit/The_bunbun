@@ -1,6 +1,12 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
 import rawFirebaseConfig from '../../firebase-applet-config.json';
 
 const env =
@@ -83,10 +89,19 @@ export function getOptionalFirestore(): Firestore | null {
   const app = getOptionalFirebaseApp();
   if (!app) return null;
   try {
-    cachedDb = getFirestore(app, activeFirebaseInfo.firestoreDatabaseId);
+    cachedDb = initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      activeFirebaseInfo.firestoreDatabaseId,
+    );
     return cachedDb;
   } catch {
-    return null;
+    try {
+      cachedDb = getFirestore(app, activeFirebaseInfo.firestoreDatabaseId);
+      return cachedDb;
+    } catch {
+      return null;
+    }
   }
 }
 
