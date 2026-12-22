@@ -852,9 +852,7 @@ export class CustomerController {
             <span class="leading-relaxed">
               <strong>แนะนำก่อนลงคิว:</strong> เปิดเว็บใน <strong>Safari (iPhone)</strong> หรือ <strong>Chrome (Android)</strong> เพื่อความเสถียร — หากเปิดผ่านในแอป IG / LINE / Facebook / TikTok อาจแนบรูปและลงคิวไม่ได้ค่ะ
             </span>
-            <button type="button" data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">
-              คัดลอกลิงก์
-            </button>
+            ${this.renderBrowserBannerActions(false)}
           </div>
 
           <!-- Step 1A: Quick Horizontal Camera Picker -->
@@ -1740,9 +1738,7 @@ export class CustomerController {
           <span class="leading-relaxed">
             <strong>สำคัญก่อนส่งเอกสาร:</strong> เพื่อไม่ให้ลงคิวไม่ติด กรุณาเปิดหน้าเว็บด้วย <strong>Safari (iPhone)</strong> หรือ <strong>Chrome (Android)</strong> — หลีกเลี่ยงการส่งเอกสารผ่านในแอป IG / LINE / Facebook / TikTok ค่ะ
           </span>
-          <button type="button" id="copy-page-url-btn" data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">
-            คัดลอกลิงก์เว็บ
-          </button>
+          ${this.renderBrowserBannerActions(true)}
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2004,9 +2000,7 @@ export class CustomerController {
               <strong>⚠️ แนะนำให้เปิดผ่าน Safari (iPhone) หรือ Chrome (Android) เท่านั้น</strong>
               — เพื่อความเสถียรในการแนบรูปและจองคิว หากเปิดผ่านในแอป IG / LINE / Facebook / TikTok อาจลงคิวไม่ได้ค่ะ
             </p>
-            <button type="button" data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">
-              คัดลอกลิงก์
-            </button>
+            ${this.renderBrowserBannerActions(false)}
           </div>
         </div>
 
@@ -3656,27 +3650,102 @@ export class CustomerController {
     const ua = navigator.userAgent || '';
     if (/Instagram/i.test(ua)) return 'Instagram';
     if (/Line\//i.test(ua)) return 'LINE';
-    if (/FBAN|FBAV/i.test(ua)) return 'Facebook';
+    if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'Facebook';
     if (/TikTok|BytedanceWebview|musical_ly/i.test(ua)) return 'TikTok';
     return null;
   }
 
-  private renderInAppBrowserModal(): string {
-    if (this.inAppBrowserWarningDismissed) return '';
+  private getExternalBrowserLaunchInfo(): {
+    appName: string | null;
+    isIOS: boolean;
+    isAndroid: boolean;
+    directUrl: string | null;
+    directLabel: string | null;
+  } {
+    if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+      return { appName: null, isIOS: false, isAndroid: false, directUrl: null, directLabel: null };
+    }
+    const ua = navigator.userAgent || '';
     const appName = this.getInAppBrowserName();
-    if (!appName) return '';
-    const isLine = appName === 'LINE';
-    let externalLineUrl = '';
-    if (isLine && typeof window !== 'undefined') {
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const href = window.location.href;
+
+    // LINE officially supports ?openExternalBrowser=1 on both iOS and Android
+    if (appName === 'LINE') {
       try {
-        const u = new URL(window.location.href);
-        u.searchParams.set('openExternalBrowser', '1');
-        externalLineUrl = u.toString();
+        const u = new URL(href);
+        if (u.protocol === 'https:' || u.protocol === 'http:') {
+          u.searchParams.set('openExternalBrowser', '1');
+          return {
+            appName,
+            isIOS,
+            isAndroid,
+            directUrl: u.toString(),
+            directLabel: isIOS
+              ? 'เปิดใน Safari ทันที ↗'
+              : isAndroid
+                ? 'เปิดใน Chrome ทันที ↗'
+                : 'เปิดใน Safari / Chrome ทันที ↗',
+          };
+        }
       } catch {
-        externalLineUrl = '';
+        // Fallback to copy button below
       }
     }
+
+    // Android in-app WebViews support launching Chrome via intent:// URLs
+    if (isAndroid && appName) {
+      try {
+        const u = new URL(href);
+        if (u.protocol === 'https:' || u.protocol === 'http:') {
+          const scheme = u.protocol.replace(':', '');
+          const pathAndQuery = `${u.host}${u.pathname}${u.search}${u.hash}`;
+          const intentUrl = `intent://${pathAndQuery}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(href)};end`;
+          return {
+            appName,
+            isIOS,
+            isAndroid,
+            directUrl: intentUrl,
+            directLabel: 'เปิดใน Chrome ทันที ↗',
+          };
+        }
+      } catch {
+        // Fallback to copy button below
+      }
+    }
+
+    // iOS Instagram / Facebook / TikTok intentionally block automatic redirect to Safari
+    return { appName, isIOS, isAndroid, directUrl: null, directLabel: null };
+  }
+
+  private renderBrowserBannerActions(includeCopyId: boolean): string {
+    const launch = this.getExternalBrowserLaunchInfo();
+    const copyBtn = `<button type="button"${includeCopyId ? ' id="copy-page-url-btn"' : ''} data-copy-page-url="1" class="rounded-full border border-amber-400 bg-white px-3.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 touch-manipulation">${includeCopyId ? 'คัดลอกลิงก์เว็บ' : 'คัดลอกลิงก์'}</button>`;
+    if (!launch.directUrl || !launch.directLabel) {
+      return copyBtn;
+    }
+    return `
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <a href="${escapeHtml(launch.directUrl)}" class="rounded-full bg-[#B9375E] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#9E2B4D] whitespace-nowrap shrink-0 touch-manipulation">
+          ${escapeHtml(launch.directLabel)}
+        </a>
+        ${copyBtn}
+      </div>
+    `;
+  }
+
+  private renderInAppBrowserModal(): string {
+    if (this.inAppBrowserWarningDismissed) return '';
+    const launch = this.getExternalBrowserLaunchInfo();
+    const appName = launch.appName;
+    if (!appName) return '';
+    const hasDirectLaunch = Boolean(launch.directUrl && launch.directLabel);
     const cleanUrl = typeof window !== 'undefined' ? window.location.href : '';
+    const iosHintNote =
+      launch.isIOS && appName !== 'LINE'
+        ? `<p class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-left leading-relaxed">iPhone ในแอป ${escapeHtml(appName)} ไม่อนุญาตให้เว็บเด้งเปิด Safari เองโดยตรง กรุณากด <strong>•••</strong> มุมขวาบน → เลือก <strong>“เปิดใน Safari”</strong> ค่ะ</p>`
+        : '';
     return `
       <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#23191E]/80 backdrop-blur-sm p-4">
         <div class="w-full max-w-md rounded-3xl border border-[#DFB9C7] bg-[#FFF9FB] p-6 shadow-2xl space-y-4 text-center">
@@ -3697,16 +3766,17 @@ export class CustomerController {
             <p><strong>iPhone (Safari):</strong> กดปุ่ม <strong>•••</strong> มุมขวาบน → เลือก <strong>“เปิดใน Safari”</strong></p>
             <p><strong>Android (Chrome):</strong> กดปุ่ม <strong>⋮</strong> มุมขวาบน → เลือก <strong>“เปิดใน Chrome”</strong></p>
           </div>
+          ${iosHintNote}
 
           <div class="space-y-2.5 pt-1">
             ${
-              isLine && externalLineUrl
-                ? `<a href="${escapeHtml(externalLineUrl)}" class="block w-full min-h-[48px] rounded-full bg-[#B9375E] px-5 py-3 text-sm font-semibold text-white hover:bg-[#9E2B4D] transition-colors">
-                    เปิดใน Safari / Chrome ทันที ↗
+              hasDirectLaunch
+                ? `<a href="${escapeHtml(launch.directUrl!)}" class="block w-full min-h-[48px] rounded-full bg-[#B9375E] px-5 py-3 text-sm font-semibold text-white hover:bg-[#9E2B4D] transition-colors">
+                    ${escapeHtml(launch.directLabel!)}
                   </a>`
                 : ''
             }
-            <button type="button" id="inapp-copy-url-btn" data-copy-url="${escapeHtml(cleanUrl)}" class="w-full min-h-[48px] rounded-full ${isLine && externalLineUrl ? 'border border-[#B9375E] bg-white text-[#B9375E] hover:bg-[#FFF5F8]' : 'bg-[#B9375E] text-white hover:bg-[#9E2B4D]'} px-5 py-3 text-sm font-semibold transition-colors touch-manipulation">
+            <button type="button" id="inapp-copy-url-btn" data-copy-url="${escapeHtml(cleanUrl)}" class="w-full min-h-[48px] rounded-full ${hasDirectLaunch ? 'border border-[#B9375E] bg-white text-[#B9375E] hover:bg-[#FFF5F8]' : 'bg-[#B9375E] text-white hover:bg-[#9E2B4D]'} px-5 py-3 text-sm font-semibold transition-colors touch-manipulation">
               คัดลอกลิงก์ไปเปิดใน Safari / Chrome
             </button>
             <button type="button" id="inapp-dismiss-btn" class="w-full py-2 text-xs font-medium text-[#6E5660] hover:text-[#23191E] underline underline-offset-4">
