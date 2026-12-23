@@ -1100,16 +1100,26 @@ export class CustomerController {
                 </div>
               </div>
 
-              <!-- Live Schedule Confirmation Bar -->
-              <div class="rounded-xl border ${step1Unavailable ? 'border-rose-300 bg-rose-50/70' : 'border-[#DFB9C7] bg-[#FFF5F8]'} px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-                <div class="tabular-nums text-[#23191E]">
-                  <span class="text-[#9E2B4D] font-semibold">รับ</span> <strong>${escapeHtml(pickupDateInfo.compactText)} ${escapeHtml(startHourText)} น.</strong>
-                  <span class="mx-1.5 text-[#D8A7B8]">→</span>
-                  <span class="text-[#9E2B4D] font-semibold">คืน</span> <strong>${escapeHtml(returnDateInfo.compactText)} ${escapeHtml(pricing.returnHourLabel)} น.</strong>
+              <!-- Live Pickup / Return Time Display (Large & Clear) -->
+              <div class="rounded-2xl border ${step1Unavailable ? 'border-rose-300 bg-rose-50/75' : 'border-[#E5B8C8] bg-[#FFF4F8]'} p-3.5 sm:p-4 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span class="font-semibold text-[#5A444E]">สรุปวัน-เวลารับคืน (${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'})</span>
+                  <span class="font-semibold ${step1Unavailable ? 'text-rose-700' : 'text-emerald-700'}">
+                    ${selectedCamClosed ? 'ปิดรับคิว' : selectedCamLocked ? 'กำลังเช่าอยู่' : pricing.remainingUnitsForRange > 0 ? '✓ คิวว่างพร้อมจอง' : 'คิวเต็ม'}
+                  </span>
                 </div>
-                <span class="font-semibold ${step1Unavailable ? 'text-rose-700' : 'text-emerald-700'}">
-                  ${selectedCamClosed ? 'ปิดรับคิว' : selectedCamLocked ? 'กำลังเช่าอยู่' : pricing.remainingUnitsForRange > 0 ? '✓ คิวว่างพร้อมจอง' : 'คิวเต็ม'}
-                </span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div class="rounded-xl border border-[#EBCBD6] bg-white px-3.5 py-3 text-center sm:text-left">
+                    <p class="text-xs font-semibold text-[#6E5660]">รับกล้อง</p>
+                    <p class="text-sm sm:text-base font-semibold text-[#23191E] mt-0.5 leading-snug">${escapeHtml(pickupDateInfo.fullText)}</p>
+                    <p class="font-display text-2xl sm:text-3xl font-extrabold text-[#23191E] tabular-nums leading-tight mt-0.5">${escapeHtml(startHourText)} น.</p>
+                  </div>
+                  <div class="rounded-xl border border-[#B9375E]/40 bg-white px-3.5 py-3 text-center sm:text-left">
+                    <p class="text-xs font-semibold text-[#B9375E]">กำหนดคืน</p>
+                    <p class="text-sm sm:text-base font-semibold text-[#23191E] mt-0.5 leading-snug">${escapeHtml(returnDateInfo.fullText)}</p>
+                    <p class="font-display text-2xl sm:text-3xl font-extrabold text-[#B9375E] tabular-nums leading-tight mt-0.5">${escapeHtml(pricing.returnHourLabel)} น.</p>
+                  </div>
+                </div>
               </div>
               ${
                 this.handoffMethod === 'shipping'
@@ -1416,26 +1426,44 @@ export class CustomerController {
 
     return `
       <form id="customer-booking-form" novalidate class="space-y-5">
-        <!-- Compact Header + Schedule Summary -->
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFB9C7] bg-[#FFF5F8] px-4 py-3">
-          <div class="flex items-center gap-3 min-w-0">
-            ${
-              getCameraDisplayImage(selectedCam)
-                ? `<img src="${escapeHtml(getCameraDisplayImage(selectedCam))}" alt="${escapeHtml(selectedCam.name)}" referrerPolicy="no-referrer" class="h-12 w-[72px] rounded-xl object-contain border border-[#EBCBD6] bg-white shrink-0" />`
-                : `<div class="h-12 w-[72px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(selectedCam, { hint: 'รอรูป' })}</div>`
-            }
-            <div class="min-w-0 text-xs">
-              <p class="font-display text-sm sm:text-base font-bold text-[#23191E] truncate">
-                ${escapeHtml(selectedCam.name)} · ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'} · <span class="text-[#B9375E] tabular-nums">${formatTHB(pricing.totalPrice)}</span>
-              </p>
-              <p class="text-[#5A444E] tabular-nums truncate">
-                รับ ${escapeHtml(pickupDateInfo.compactText)} ${escapeHtml(startHourText)} น. → คืน ${escapeHtml(returnDateInfo.compactText)} ${escapeHtml(pricing.returnHourLabel)} น.
-              </p>
+        <!-- Compact Header + Large Pickup / Return Schedule Summary -->
+        <div class="rounded-2xl border border-[#DFB9C7] bg-[#FFF5F8] p-3.5 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              ${
+                getCameraDisplayImage(selectedCam)
+                  ? `<img src="${escapeHtml(getCameraDisplayImage(selectedCam))}" alt="${escapeHtml(selectedCam.name)}" referrerPolicy="no-referrer" class="h-12 w-[72px] rounded-xl object-contain border border-[#EBCBD6] bg-white shrink-0" />`
+                  : `<div class="h-12 w-[72px] rounded-xl border border-[#EBCBD6] overflow-hidden shrink-0">${renderCameraImageOrBlank(selectedCam, { hint: 'รอรูป' })}</div>`
+              }
+              <div class="min-w-0">
+                <p class="font-display text-sm sm:text-base font-bold text-[#23191E] truncate">
+                  ${escapeHtml(selectedCam.name)} · ${this.durationCount} ${this.rentalType === 'hourly' ? 'ชม.' : 'วัน'}
+                </p>
+                <p class="text-sm font-bold text-[#B9375E] tabular-nums">
+                  ยอดรวม ${formatTHB(pricing.totalPrice)}
+                </p>
+              </div>
+            </div>
+            <button type="button" data-go-step="1" class="rounded-full border border-[#DFB9C7] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#9E2B4D] hover:border-[#B9375E] whitespace-nowrap shrink-0">
+              ‹ เปลี่ยนรุ่น / วันเวลา
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="rounded-xl border border-[#EBCBD6] bg-white px-3.5 py-2.5 flex items-center justify-between gap-3 sm:block">
+              <div class="min-w-0">
+                <p class="text-[11px] font-semibold text-[#6E5660]">รับกล้อง</p>
+                <p class="text-xs sm:text-sm font-semibold text-[#23191E] leading-snug">${escapeHtml(pickupDateInfo.fullText)}</p>
+              </div>
+              <p class="font-display text-2xl sm:text-3xl font-extrabold text-[#23191E] tabular-nums leading-tight shrink-0 sm:mt-0.5">${escapeHtml(startHourText)} น.</p>
+            </div>
+            <div class="rounded-xl border border-[#B9375E]/40 bg-white px-3.5 py-2.5 flex items-center justify-between gap-3 sm:block">
+              <div class="min-w-0">
+                <p class="text-[11px] font-semibold text-[#B9375E]">กำหนดคืน</p>
+                <p class="text-xs sm:text-sm font-semibold text-[#23191E] leading-snug">${escapeHtml(returnDateInfo.fullText)}</p>
+              </div>
+              <p class="font-display text-2xl sm:text-3xl font-extrabold text-[#B9375E] tabular-nums leading-tight shrink-0 sm:mt-0.5">${escapeHtml(pricing.returnHourLabel)} น.</p>
             </div>
           </div>
-          <button type="button" data-go-step="1" class="rounded-full border border-[#DFB9C7] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#9E2B4D] hover:border-[#B9375E] whitespace-nowrap shrink-0">
-            ‹ เปลี่ยนรุ่น / วันเวลา
-          </button>
         </div>
 
         ${
@@ -3079,15 +3107,15 @@ export class CustomerController {
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-3 border-t border-dashed border-[#EBCBD6]">
-                <div class="rounded-xl bg-[#FFF5F8] p-2.5">
-                  <p class="text-[11px] font-semibold text-[#9E2B4D]">รับกล้อง</p>
-                  <p class="font-display text-sm sm:text-base font-bold text-[#23191E] mt-0.5">${escapeHtml(formatThaiBookingDate(startDatePart).fullText)}</p>
-                  <p class="font-display text-base sm:text-lg font-extrabold text-[#B9375E] tabular-nums">เวลา ${escapeHtml(startTimePart)} น.</p>
+                <div class="rounded-xl border border-[#EBCBD6] bg-[#FFF5F8] p-3">
+                  <p class="text-xs font-semibold text-[#6E5660]">รับกล้อง</p>
+                  <p class="font-display text-sm sm:text-base font-semibold text-[#23191E] mt-0.5 leading-snug">${escapeHtml(formatThaiBookingDate(startDatePart).fullText)}</p>
+                  <p class="font-display text-2xl sm:text-3xl font-extrabold text-[#23191E] tabular-nums leading-tight mt-0.5">${escapeHtml(startTimePart)} น.</p>
                 </div>
-                <div class="rounded-xl bg-[#FFF5F8] p-2.5">
-                  <p class="text-[11px] font-semibold text-[#9E2B4D]">กำหนดคืน</p>
-                  <p class="font-display text-sm sm:text-base font-bold text-[#23191E] mt-0.5">${escapeHtml(formatThaiBookingDate(endDatePart).fullText)}</p>
-                  <p class="font-display text-base sm:text-lg font-extrabold text-[#B9375E] tabular-nums">เวลา ${escapeHtml(endTimePart)} น.</p>
+                <div class="rounded-xl border border-[#B9375E]/40 bg-[#FFF5F8] p-3">
+                  <p class="text-xs font-semibold text-[#B9375E]">กำหนดคืน</p>
+                  <p class="font-display text-sm sm:text-base font-semibold text-[#23191E] mt-0.5 leading-snug">${escapeHtml(formatThaiBookingDate(endDatePart).fullText)}</p>
+                  <p class="font-display text-2xl sm:text-3xl font-extrabold text-[#B9375E] tabular-nums leading-tight mt-0.5">${escapeHtml(endTimePart)} น.</p>
                 </div>
 
                 <div>

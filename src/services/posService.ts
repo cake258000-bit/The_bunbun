@@ -734,7 +734,7 @@ export async function compressImageToDataUrl(
 
   if (typeof createImageBitmap === 'function') {
     try {
-      const preTarget = Math.max(maxDim, 640);
+      const preTarget = Math.max(maxDim, 480);
       bitmap = await createImageBitmapWithTimeout(file, preTarget, 4000);
       source = bitmap;
       srcWidth = bitmap.width;
@@ -1546,22 +1546,36 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   const phoneHash = await sha256Hex(cleanPhone);
 
   if (db) {
-    // Cloud Firestore Path
+    // Cloud Firestore Path — run independent pre-flight reads concurrently in 1 round-trip
+    const timeoutMsg =
+      'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ';
+    const needsLoyaltyCheck = Boolean(
+      (input.pointsToRedeem || 0) > 0 || input.useFreeSixth || input.reuseSavedKyc,
+    );
+    const hasPromoCode = Boolean(input.promoCode && input.promoCode.trim());
+
+    const [camResult, slotResult, settingsResult, lpResult, promoResult] = await Promise.allSettled([
+      withTimeout(getDoc(doc(db, 'cameras', input.cameraId)), 15000, timeoutMsg),
+      withTimeout(
+        getDocs(
+          query(collection(db, 'availability'), where('cameraId', '==', input.cameraId), limit(300)),
+        ),
+        15000,
+        timeoutMsg,
+      ),
+      withTimeout(fetchStoreSettingsOnce(), 12000, timeoutMsg),
+      needsLoyaltyCheck
+        ? withTimeout(getDoc(doc(db, 'loyalty_passes', phoneHash)), 12000, timeoutMsg)
+        : Promise.resolve(null),
+      hasPromoCode
+        ? withTimeout(validatePromoCodePublic(input.promoCode!), 10000, 'promo timeout')
+        : Promise.resolve(null),
+    ]);
+
     let cam: CameraItem;
     let rawCamActive = true;
-    try {
-      const camSnap = await withTimeout(
-        getDoc(doc(db, 'cameras', input.cameraId)),
-        15000,
-        'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-      );
-      if (!camSnap.exists()) {
-        throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
-      }
-      const rawCamData = camSnap.data() as Partial<CameraItem>;
-      rawCamActive = rawCamData.isActive === true;
-      cam = normalizeCameraFromCloud({ ...(rawCamData as CameraItem), id: camSnap.id });
-    } catch (err) {
+    if (camResult.status === 'rejected') {
+      const err = camResult.reason;
       if (
         err instanceof Error &&
         (err.message.includes('Cloud') ||
@@ -1572,6 +1586,13 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       }
       handleFirestoreError(err, OperationType.GET, `cameras/${input.cameraId}`);
     }
+    const camSnap = camResult.value;
+    if (!camSnap.exists()) {
+      throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
+    }
+    const rawCamData = camSnap.data() as Partial<CameraItem>;
+    rawCamActive = rawCamData.isActive === true;
+    cam = normalizeCameraFromCloud({ ...(rawCamData as CameraItem), id: camSnap.id });
 
     if (!rawCamActive || !cam.isActive || cam.totalUnits <= 0) {
       throw new Error(`กล้อง ${cam.name} ปิดรับคิวชั่วคราว กรุณาเลือกรุ่นอื่นนะคะ`);
@@ -1581,25 +1602,17 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       throw new Error('แบตเตอรี่เสริมไม่เพียงพอสำหรับจำนวนที่เลือก');
     }
 
-    let camSlots: AvailabilitySlot[] = [];
-    try {
-      const slotSnap = await withTimeout(
-        getDocs(
-          query(collection(db, 'availability'), where('cameraId', '==', cam.id), limit(300)),
-        ),
-        15000,
-        'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-      );
-      camSlots = slotSnap.docs.map((d) => {
-        const s = d.data() as AvailabilitySlot;
-        return { ...s, id: d.id, createdAt: tsToIso(s.createdAt) };
-      });
-    } catch (err) {
+    if (slotResult.status === 'rejected') {
+      const err = slotResult.reason;
       if (err instanceof Error && err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
         throw err;
       }
       handleFirestoreError(err, OperationType.LIST, 'availability');
     }
+    const camSlots: AvailabilitySlot[] = slotResult.value.docs.map((d) => {
+      const s = d.data() as AvailabilitySlot;
+      return { ...s, id: d.id, createdAt: tsToIso(s.createdAt) };
+    });
 
     assertNoSlotOverlap({
       cameraId: cam.id,
@@ -1609,28 +1622,23 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       cameras: [cam],
     });
 
-    const settings = await withTimeout(
-      fetchStoreSettingsOnce(),
-      12000,
-      'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-    );
+    if (settingsResult.status === 'rejected') {
+      throw settingsResult.reason;
+    }
+    const settings = settingsResult.value;
 
     let loyaltyPass: LoyaltyPass | null = null;
-    if ((input.pointsToRedeem || 0) > 0 || input.useFreeSixth || input.reuseSavedKyc) {
-      try {
-        const lpSnap = await withTimeout(
-          getDoc(doc(db, 'loyalty_passes', phoneHash)),
-          12000,
-          'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-        );
-        if (lpSnap.exists()) {
-          loyaltyPass = lpSnap.data() as LoyaltyPass;
-        }
-      } catch (err) {
+    if (needsLoyaltyCheck) {
+      if (lpResult.status === 'rejected') {
+        const err = lpResult.reason;
         if (err instanceof Error && err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
           throw err;
         }
         handleFirestoreError(err, OperationType.GET, `loyalty_passes/${phoneHash}`);
+      }
+      const lpSnap = lpResult.value;
+      if (lpSnap && lpSnap.exists()) {
+        loyaltyPass = lpSnap.data() as LoyaltyPass;
       }
     }
     const canReuseSavedKyc = Boolean(input.reuseSavedKyc && loyaltyPass?.kycVerified === true);
@@ -1663,32 +1671,21 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
 
     let promoDiscount = 0;
     let appliedPromoCode = '';
-    if (input.promoCode && input.promoCode.trim()) {
-      try {
-        const promoCheck = await withTimeout(
-          validatePromoCodePublic(input.promoCode),
-          10000,
-          'promo timeout',
-        );
-        if (promoCheck.valid) {
-          const rem = Math.max(0, rentalSubtotal - freeSixthDiscount - pointsDiscount);
-          promoDiscount = computePromoDiscount(
-            {
-              id: `promo_${promoCheck.code.toLowerCase()}`,
-              code: promoCheck.code,
-              discountType: promoCheck.discountType,
-              discountAmount: promoCheck.discountAmount,
-              label: promoCheck.label,
-              isActive: true,
-            },
-            rem,
-          );
-          appliedPromoCode = promoCheck.code;
-        }
-      } catch {
-        promoDiscount = 0;
-        appliedPromoCode = '';
-      }
+    if (hasPromoCode && promoResult.status === 'fulfilled' && promoResult.value?.valid) {
+      const promoCheck = promoResult.value;
+      const rem = Math.max(0, rentalSubtotal - freeSixthDiscount - pointsDiscount);
+      promoDiscount = computePromoDiscount(
+        {
+          id: `promo_${promoCheck.code.toLowerCase()}`,
+          code: promoCheck.code,
+          discountType: promoCheck.discountType,
+          discountAmount: promoCheck.discountAmount,
+          label: promoCheck.label,
+          isActive: true,
+        },
+        rem,
+      );
+      appliedPromoCode = promoCheck.code;
     }
 
     const totalDiscount = Math.max(0, Math.min(rentalSubtotal, freeSixthDiscount + pointsDiscount + promoDiscount));
