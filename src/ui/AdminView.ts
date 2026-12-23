@@ -2752,7 +2752,7 @@ export class AdminController {
                       </button>
                       ${o.pickupPhotoAt ? `<p class="text-[10px] text-emerald-300 tabular-nums">เวลาที่แนบ: ${escapeHtml(formatThaiTimestamp(o.pickupPhotoAt))}</p>` : ''}`
                     : `<div class="flex h-28 items-center justify-center rounded-lg border border-dashed border-white/15 text-[11px] text-zinc-500">
-                        รอลูกค้าเช็กสภาพกล้องก่อนใช้ / ก่อนส่งในเว็บ (หรือแอดมินช่วยแนบ)
+                        รอทางร้านแนบรูปก่อนใช้ / ก่อนส่ง
                       </div>`
                 }
               </div>
