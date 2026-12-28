@@ -1504,39 +1504,259 @@ export interface CreateBookingInput {
   paymentSlipImage: string;
 }
 
-export async function createBookingOrder(input: CreateBookingInput): Promise<CustomerReceiptTicket> {
-  if (!DATE_KEY_PATTERN.test(input.dateKey)) {
-    throw new Error('รูปแบบวันที่เช่าไม่ถูกต้อง');
+export interface BookingErrorDetails {
+  step: string;
+  code: string;
+  rawMessage: string;
+  imageSummary: string;
+  projectId: string;
+  databaseId: string;
+  extra?: string;
+}
+
+export class BookingDiagnosticError extends Error {
+  readonly step: string;
+  readonly code: string;
+  readonly rawMessage: string;
+  readonly imageSummary: string;
+  readonly projectId: string;
+  readonly databaseId: string;
+  readonly extra?: string;
+
+  constructor(details: BookingErrorDetails) {
+    super(
+      `[${details.step}] code=${details.code} | message=${details.rawMessage} | projectId=${details.projectId} | databaseId=${details.databaseId} | images=${details.imageSummary}${details.extra ? ` | extra=${details.extra}` : ''}`,
+    );
+    this.name = 'BookingDiagnosticError';
+    this.step = details.step;
+    this.code = details.code;
+    this.rawMessage = details.rawMessage;
+    this.imageSummary = details.imageSummary;
+    this.projectId = details.projectId;
+    this.databaseId = details.databaseId;
+    this.extra = details.extra;
   }
-  const cleanPhone = normalizeThaiPhone(input.phone);
-  const cleanGuardian = normalizeThaiPhone(input.guardianPhone);
-  if (cleanPhone.length < BLUEPRINT_LIMITS.phoneMin) {
-    throw new Error('กรุณากรอกเบอร์โทรผู้เช่าให้ถูกต้อง (8 หลักขึ้นไป)');
+}
+
+export class BookingApiFallbackError extends Error {
+  readonly status: number;
+  readonly reason: string;
+  readonly bookingId: string;
+  readonly lineId: string;
+
+  constructor(params: { status: number; reason: string; bookingId: string; lineId?: string }) {
+    super(params.reason);
+    this.name = 'BookingApiFallbackError';
+    this.status = params.status;
+    this.reason = params.reason;
+    this.bookingId = params.bookingId;
+    this.lineId = params.lineId || '@960njzha';
   }
-  if (cleanGuardian.length < BLUEPRINT_LIMITS.phoneMin) {
-    throw new Error('กรุณากรอกเบอร์ผู้ปกครองให้ถูกต้อง (8 หลักขึ้นไป)');
+}
+
+async function getAdminAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  const currentUser = auth?.currentUser;
+  if (currentUser && typeof currentUser.getIdToken === 'function') {
+    try {
+      const token = await currentUser.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Leave Authorization unset if token retrieval fails
+    }
   }
-  if (!input.customerName.trim()) {
-    throw new Error('กรุณากรอกชื่อ-นามสกุลผู้เช่า');
+  return headers;
+}
+
+async function fetchJsonApi<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 15000,
+): Promise<
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; reason: string; unavailable: boolean }
+> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: controller?.signal,
+    });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    const isJson = ct.includes('application/json');
+    if (!isJson) {
+      return {
+        ok: false,
+        status: res.status,
+        reason:
+          res.status === 404
+            ? 'API /api/bookings ยังไม่ได้เปิดใช้งาน (404)'
+            : `API /api/bookings ตอบกลับไม่ใช่ JSON (HTTP ${res.status})`,
+        unavailable: true,
+      };
+    }
+    const payload = (await res.json()) as unknown;
+    if (!res.ok) {
+      const msg =
+        payload && typeof payload === 'object' && 'error' in payload
+          ? String((payload as { error?: unknown }).error || '').trim()
+          : payload && typeof payload === 'object' && 'message' in payload
+            ? String((payload as { message?: unknown }).message || '').trim()
+            : '';
+      return {
+        ok: false,
+        status: res.status,
+        reason: msg || `HTTP ${res.status}`,
+        unavailable: res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502,
+      };
+    }
+    return { ok: true, status: res.status, data: payload as T };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      status: 0,
+      reason: isAbort
+        ? `เชื่อมต่อ /api/bookings เกินเวลา (${Math.round(timeoutMs / 1000)} วินาที)`
+        : err instanceof Error
+          ? err.message
+          : String(err),
+      unavailable: true,
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  if (!input.socialHandle.trim() || !input.facebookHandle.trim()) {
-    throw new Error('กรุณากรอกชื่อบัญชี IG และ Facebook จริง');
+}
+
+export function formatBytesSummary(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
-  if (!input.damageLiabilityAccepted || !input.rulesAccepted || !input.pdpaConsentAccepted || !input.socialVerifiedAccepted) {
-    throw new Error('กรุณายอมรับเงื่อนไขการเช่า ความรับผิดชอบความเสียหาย และนโยบาย PDPA ให้ครบถ้วน');
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export function getBookingImageSizesSummary(
+  idCardImage: string,
+  selfieWithIdImage: string,
+  paymentSlipImage: string,
+  reuseSavedKyc = false,
+): {
+  idBytes: number;
+  selfieBytes: number;
+  slipBytes: number;
+  totalBytes: number;
+  summary: string;
+} {
+  const idBytes = reuseSavedKyc ? 0 : (idCardImage || '').length;
+  const selfieBytes = reuseSavedKyc ? 0 : (selfieWithIdImage || '').length;
+  const slipBytes = (paymentSlipImage || '').length;
+  const totalBytes = idBytes + selfieBytes + slipBytes;
+  const idLabel = reuseSavedKyc ? 'ใช้KYCเดิม' : formatBytesSummary(idBytes);
+  const selfieLabel = reuseSavedKyc ? 'ใช้KYCเดิม' : formatBytesSummary(selfieBytes);
+  const slipLabel = formatBytesSummary(slipBytes);
+  const summary = `รวม ${formatBytesSummary(totalBytes)} (บัตร: ${idLabel} / คู่บัตร: ${selfieLabel} / สลิป: ${slipLabel})`;
+  return { idBytes, selfieBytes, slipBytes, totalBytes, summary };
+}
+
+function extractRawErrorCodeAndMessage(err: unknown): { code: string; message: string } {
+  if (err instanceof BookingDiagnosticError) {
+    return { code: err.code, message: err.rawMessage };
   }
-  const hasValidSlip = Boolean(input.paymentSlipImage && input.paymentSlipImage.length >= 20);
-  const hasValidIdPair = Boolean(
-    input.idCardImage &&
-      input.idCardImage.length >= 20 &&
-      input.selfieWithIdImage &&
-      input.selfieWithIdImage.length >= 20,
-  );
-  if (!hasValidSlip) {
-    throw new Error('กรุณาแนบสลิปโอนเงินให้ครบถ้วนก่อนกดยืนยันคิวค่ะ');
+  if (err && typeof err === 'object') {
+    const rawCode =
+      'code' in err && (err as { code?: unknown }).code != null
+        ? String((err as { code?: unknown }).code).trim()
+        : '';
+    const code = rawCode || (err instanceof Error ? err.name || 'Error' : 'unknown');
+    const message =
+      err instanceof Error
+        ? (err.message || err.name || String(err)).trim()
+        : String(err).trim();
+    return { code, message: message || '(empty error message)' };
   }
-  if (!input.reuseSavedKyc && !hasValidIdPair) {
-    throw new Error('กรุณาแนบรูปบัตรประชาชนและรูปเซลฟี่คู่บัตรให้ครบถ้วนค่ะ');
+  return {
+    code: 'unknown',
+    message: String(err ?? '(unknown error)').trim() || '(empty error message)',
+  };
+}
+
+export async function createBookingOrder(
+  input: CreateBookingInput,
+  onProgress?: (label: string) => void,
+): Promise<CustomerReceiptTicket> {
+  const projectId = activeFirebaseInfo.projectId || '(empty)';
+  const databaseId = activeFirebaseInfo.firestoreDatabaseId || '(default)';
+  let imgSummary = getBookingImageSizesSummary(
+    input.idCardImage,
+    input.selfieWithIdImage,
+    input.paymentSlipImage,
+    Boolean(input.reuseSavedKyc),
+  ).summary;
+
+  const STEP1 = 'Step 1: ตรวจสอบข้อมูล/รูป 3 ช่อง';
+  const STEP2 = 'Step 2: บีบอัด/เตรียมไฟล์รูปและเช็กคิว';
+  const STEP3 = 'Step 3: เขียนข้อมูลลง Firestore';
+
+  const makeDiag = (step: string, code: string, rawMessage: string, extra?: string) =>
+    new BookingDiagnosticError({
+      step,
+      code,
+      rawMessage,
+      imageSummary: imgSummary,
+      projectId,
+      databaseId,
+      extra,
+    });
+
+  // ── Step 1: Validate inputs & 3-photo requirements ──
+  onProgress?.('Step 1/3 ตรวจสอบข้อมูล...');
+  let cleanPhone = '';
+  let cleanGuardian = '';
+  let hasValidIdPair = false;
+  try {
+    if (!DATE_KEY_PATTERN.test(input.dateKey)) {
+      throw makeDiag(STEP1, 'invalid-date', `รูปแบบวันที่เช่าไม่ถูกต้อง (${input.dateKey || '-'})`);
+    }
+    cleanPhone = normalizeThaiPhone(input.phone);
+    cleanGuardian = normalizeThaiPhone(input.guardianPhone);
+    if (cleanPhone.length < BLUEPRINT_LIMITS.phoneMin) {
+      throw makeDiag(STEP1, 'invalid-phone', `กรุณากรอกเบอร์โทรผู้เช่าให้ถูกต้อง (8 หลักขึ้นไป, ปัจจุบัน ${cleanPhone.length} หลัก)`);
+    }
+    if (cleanGuardian.length < BLUEPRINT_LIMITS.phoneMin) {
+      throw makeDiag(STEP1, 'invalid-guardian-phone', `กรุณากรอกเบอร์ผู้ปกครองให้ถูกต้อง (8 หลักขึ้นไป, ปัจจุบัน ${cleanGuardian.length} หลัก)`);
+    }
+    if (!input.customerName.trim()) {
+      throw makeDiag(STEP1, 'missing-name', 'กรุณากรอกชื่อ-นามสกุลผู้เช่า');
+    }
+    if (!input.socialHandle.trim() || !input.facebookHandle.trim()) {
+      throw makeDiag(STEP1, 'missing-social', 'กรุณากรอกชื่อบัญชี IG และ Facebook จริง');
+    }
+    if (!input.damageLiabilityAccepted || !input.rulesAccepted || !input.pdpaConsentAccepted || !input.socialVerifiedAccepted) {
+      throw makeDiag(STEP1, 'missing-consent', 'กรุณายอมรับเงื่อนไขการเช่า ความรับผิดชอบความเสียหาย และนโยบาย PDPA ให้ครบถ้วน');
+    }
+    const hasValidSlip = Boolean(input.paymentSlipImage && input.paymentSlipImage.length >= 20);
+    hasValidIdPair = Boolean(
+      input.idCardImage &&
+        input.idCardImage.length >= 20 &&
+        input.selfieWithIdImage &&
+        input.selfieWithIdImage.length >= 20,
+    );
+    if (!hasValidSlip) {
+      throw makeDiag(STEP1, 'missing-slip', 'กรุณาแนบสลิปโอนเงินให้ครบถ้วนก่อนกดยืนยันคิวค่ะ');
+    }
+    if (!input.reuseSavedKyc && !hasValidIdPair) {
+      throw makeDiag(STEP1, 'missing-id-photos', 'กรุณาแนบรูปบัตรประชาชนและรูปเซลฟี่คู่บัตรให้ครบถ้วนค่ะ');
+    }
+  } catch (err) {
+    if (err instanceof BookingDiagnosticError) throw err;
+    const raw = extractRawErrorCodeAndMessage(err);
+    throw makeDiag(STEP1, raw.code, raw.message);
   }
 
   const safeRawDuration = Number.isFinite(Number(input.durationCount)) ? Number(input.durationCount) : 1;
@@ -1556,10 +1776,17 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   const queueStartIso = transit ? transit.queueStartIso : dt.startIso;
   const queueEndIso = transit ? transit.queueEndIso : dt.endIso;
 
-  const phoneHash = await sha256Hex(cleanPhone);
+  let phoneHash = '';
+  try {
+    phoneHash = await sha256Hex(cleanPhone);
+  } catch (err) {
+    const raw = extractRawErrorCodeAndMessage(err);
+    throw makeDiag(STEP2, raw.code, `สร้าง phoneHash ไม่สำเร็จ: ${raw.message}`);
+  }
 
   if (db) {
-    // Cloud Firestore Path — run independent pre-flight reads concurrently in 1 round-trip
+    // ── Step 2: Pre-flight Firestore reads & image size/format preparation ──
+    onProgress?.('Step 2/3 เตรียมรูปและเช็กคิว...');
     const timeoutMsg =
       'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ';
     const needsLoyaltyCheck = Boolean(
@@ -1588,70 +1815,81 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     let cam: CameraItem;
     let rawCamActive = true;
     if (camResult.status === 'rejected') {
-      const err = camResult.reason;
-      if (
-        err instanceof Error &&
-        (err.message.includes('Cloud') ||
-          err.message.includes('รุ่นกล้องนี้') ||
-          err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า'))
-      ) {
-        throw err;
+      const raw = extractRawErrorCodeAndMessage(camResult.reason);
+      if (raw.code.toLowerCase().includes('permission') || raw.message.toLowerCase().includes('permission')) {
+        throw new BookingApiFallbackError({
+          status: 403,
+          reason: 'ระบบคิวออนไลน์ไม่พร้อมใช้งานชั่วคราว กรุณาส่งสรุปคิวทาง LINE @960njzha ค่ะ',
+          bookingId: `bk_${Date.now().toString(36)}`,
+          lineId: '@960njzha',
+        });
       }
-      handleFirestoreError(err, OperationType.GET, `cameras/${input.cameraId}`);
+      throw makeDiag(`${STEP2} (อ่าน cameras/${input.cameraId})`, raw.code, raw.message);
     }
     const camSnap = camResult.value;
     if (!camSnap.exists()) {
-      throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
+      throw makeDiag(
+        `${STEP2} (อ่าน cameras/${input.cameraId})`,
+        'not-found',
+        'รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ',
+      );
     }
     const rawCamData = camSnap.data() as Partial<CameraItem>;
     rawCamActive = rawCamData.isActive === true;
     cam = normalizeCameraFromCloud({ ...(rawCamData as CameraItem), id: camSnap.id });
 
     if (!rawCamActive || !cam.isActive || cam.totalUnits <= 0) {
-      throw new Error(`กล้อง ${cam.name} ปิดรับคิวชั่วคราว กรุณาเลือกรุ่นอื่นนะคะ`);
+      throw makeDiag(
+        STEP2,
+        'camera-inactive',
+        `กล้อง ${cam.name} ปิดรับคิวชั่วคราว (isActive=${String(rawCamActive)}, totalUnits=${cam.totalUnits})`,
+      );
     }
 
     if (extraBatteries > Math.max(0, cam.batteriesAvailable - 1)) {
-      throw new Error('แบตเตอรี่เสริมไม่เพียงพอสำหรับจำนวนที่เลือก');
+      throw makeDiag(STEP2, 'invalid-batteries', 'แบตเตอรี่เสริมไม่เพียงพอสำหรับจำนวนที่เลือก');
     }
 
     if (slotResult.status === 'rejected') {
-      const err = slotResult.reason;
-      if (err instanceof Error && err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
-        throw err;
+      const raw = extractRawErrorCodeAndMessage(slotResult.reason);
+      if (raw.code.toLowerCase().includes('permission') || raw.message.toLowerCase().includes('permission')) {
+        throw new BookingApiFallbackError({
+          status: 403,
+          reason: 'ระบบคิวออนไลน์ไม่พร้อมใช้งานชั่วคราว กรุณาส่งสรุปคิวทาง LINE @960njzha ค่ะ',
+          bookingId: `bk_${Date.now().toString(36)}`,
+          lineId: '@960njzha',
+        });
       }
-      handleFirestoreError(err, OperationType.LIST, 'availability');
+      throw makeDiag(`${STEP2} (อ่าน availability)`, raw.code, raw.message);
     }
     const camSlots: AvailabilitySlot[] = slotResult.value.docs.map((d) => {
       const s = d.data() as AvailabilitySlot;
       return { ...s, id: d.id, createdAt: tsToIso(s.createdAt) };
     });
 
-    assertNoSlotOverlap({
-      cameraId: cam.id,
-      startIso: queueStartIso,
-      endIso: queueEndIso,
-      slots: camSlots,
-      cameras: [cam],
-    });
-
-    if (settingsResult.status === 'rejected') {
-      throw settingsResult.reason;
+    try {
+      assertNoSlotOverlap({
+        cameraId: cam.id,
+        startIso: queueStartIso,
+        endIso: queueEndIso,
+        slots: camSlots,
+        cameras: [cam],
+      });
+    } catch (err) {
+      const raw = extractRawErrorCodeAndMessage(err);
+      throw makeDiag(`${STEP2} (ตรวจคิวชน)`, 'slot-overlap', raw.message);
     }
-    const settings = settingsResult.value;
+
+    const settings =
+      settingsResult.status === 'fulfilled' ? settingsResult.value : DEFAULT_STORE_SETTINGS;
 
     let loyaltyPass: LoyaltyPass | null = null;
     if (needsLoyaltyCheck) {
-      if (lpResult.status === 'rejected') {
-        const err = lpResult.reason;
-        if (err instanceof Error && err.message.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
-          throw err;
+      if (lpResult.status === 'fulfilled') {
+        const lpSnap = lpResult.value;
+        if (lpSnap && lpSnap.exists()) {
+          loyaltyPass = lpSnap.data() as LoyaltyPass;
         }
-        handleFirestoreError(err, OperationType.GET, `loyalty_passes/${phoneHash}`);
-      }
-      const lpSnap = lpResult.value;
-      if (lpSnap && lpSnap.exists()) {
-        loyaltyPass = lpSnap.data() as LoyaltyPass;
       }
     }
     const canReuseSavedKyc = Boolean(input.reuseSavedKyc && loyaltyPass?.kycVerified === true);
@@ -1707,27 +1945,50 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
 
     const kycReusedFlag = Boolean(canReuseSavedKyc && !hasValidIdPair);
     if (!kycReusedFlag && !hasValidIdPair) {
-      throw new Error('ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ');
+      throw makeDiag(
+        STEP1,
+        'kyc-not-verified',
+        'ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ',
+      );
     }
     const rawIdCard = kycReusedFlag ? '' : String(input.idCardImage || '').trim();
     const rawSelfie = kycReusedFlag ? '' : String(input.selfieWithIdImage || '').trim();
     const rawSlip = String(input.paymentSlipImage || '').trim();
+    const preparedImgs = getBookingImageSizesSummary(rawIdCard, rawSelfie, rawSlip, kycReusedFlag);
+    imgSummary = preparedImgs.summary;
+
     const perFieldMax = Math.min(340000, BLUEPRINT_LIMITS.imageDataMax);
     if (rawIdCard.length > perFieldMax) {
-      throw new Error('รูปบัตรประชาชนมีขนาดใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปบัตรแล้วแนบใหม่ค่ะ');
+      throw makeDiag(
+        STEP2,
+        'image-too-large',
+        `รูปบัตรประชาชนมีขนาดใหญ่เกินกำหนด (${formatBytesSummary(rawIdCard.length)} > ${formatBytesSummary(perFieldMax)})`,
+      );
     }
     if (rawSelfie.length > perFieldMax) {
-      throw new Error('รูปเซลฟี่คู่บัตรมีขนาดใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปแล้วแนบใหม่ค่ะ');
+      throw makeDiag(
+        STEP2,
+        'image-too-large',
+        `รูปเซลฟี่คู่บัตรมีขนาดใหญ่เกินกำหนด (${formatBytesSummary(rawSelfie.length)} > ${formatBytesSummary(perFieldMax)})`,
+      );
     }
     if (rawSlip.length > perFieldMax) {
-      throw new Error('รูปสลิปโอนเงินมีขนาดใหญ่เกินกำหนด กรุณาแคปหน้าจอสลิปแล้วแนบใหม่ค่ะ');
+      throw makeDiag(
+        STEP2,
+        'image-too-large',
+        `รูปสลิปโอนเงินมีขนาดใหญ่เกินกำหนด (${formatBytesSummary(rawSlip.length)} > ${formatBytesSummary(perFieldMax)})`,
+      );
     }
     const cleanIdCard = rawIdCard;
     const cleanSelfie = rawSelfie;
     const cleanSlip = rawSlip;
     const totalCharsPreCheck = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
     if (totalCharsPreCheck > 750000) {
-      throw new Error('ขนาดไฟล์รูปภาพทั้ง 3 ใบรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+      throw makeDiag(
+        STEP2,
+        'image-total-too-large',
+        `ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด (${formatBytesSummary(totalCharsPreCheck)} > 732.4 KB)`,
+      );
     }
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1808,7 +2069,16 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       updatedAt: serverTimestamp(),
     });
 
-    const firestoreSlotDoc = {
+    const apiBookingPayload = stripUndefined({
+      ...firestoreBookingDoc,
+      freeKeychainGift,
+      usedFreeSixth: Boolean(canUseFreeSixth),
+      kycReused: kycReusedFlag,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    const apiSlotPayload = {
       id: slotId,
       cameraId: cam.id,
       cameraName: safeCamName,
@@ -1819,176 +2089,65 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       endIso: queueEndIso,
       status: 'reserved' as const,
       customerUid,
-      createdAt: serverTimestamp(),
+      createdAt: nowIso,
     };
 
-    try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'bookings', bookingId), firestoreBookingDoc);
-      batch.set(doc(db, 'availability', slotId), firestoreSlotDoc);
-      await withTimeout(
-        batch.commit(),
-        25000,
-        'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-      );
-    } catch (err) {
-      const errCode =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      const errMsg = (err instanceof Error ? err.message : String(err || '')).trim();
-      const rawMsg = `${errCode} ${errMsg}`.toLowerCase();
-      const detailSuffix = `รายละเอียด: code=${errCode || 'unknown'} | message=${errMsg || '-'} | db=${activeFirebaseInfo.firestoreDatabaseId}`;
-      if (rawMsg.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
-        throw new Error(`${errMsg} (${detailSuffix})`);
-      }
-      if (rawMsg.includes('resource-exhausted') || rawMsg.includes('quota')) {
-        throw new Error(`ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ (${detailSuffix})`);
-      }
-      if (rawMsg.includes('exceeds the maximum allowed size') || rawMsg.includes('too large') || rawMsg.includes('invalid-argument')) {
-        throw new Error(`ขนาดไฟล์รูปภาพหรือข้อมูลคำสั่งจองไม่ถูกต้อง/ใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ (${detailSuffix})`);
-      }
-      if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
-        let bookingCommitted = false;
-        try {
-          const freshCam = await getDoc(doc(db, 'cameras', cam.id));
-          if (!freshCam.exists()) {
-            throw new Error(`รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ (${detailSuffix})`);
-          }
-          const freshCamData = freshCam.data() as Partial<CameraItem>;
-          if (freshCamData.isActive !== true) {
-            throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ (${detailSuffix})`);
-          }
-          if (safePointsRedeemed > 0 || canUseFreeSixth || kycReusedFlag) {
-            const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
-            const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
-            if (kycReusedFlag && (!lpData || lpData.kycVerified !== true)) {
-              throw new Error(`ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ (${detailSuffix})`);
-            }
-            if (
-              (safePointsRedeemed > 0 || canUseFreeSixth) &&
-              (!lpData ||
-                (lpData.points ?? 0) < safePointsRedeemed ||
-                (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired))
-            ) {
-              throw new Error(`แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ (${detailSuffix})`);
-            }
-          }
-          if (safeCustomerName.length < 1 || cleanPhone.length < 8 || cleanGuardian.length < 8 || safeSocialHandle.length < 1 || safeFacebookHandle.length < 1) {
-            throw new Error(`ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ (${detailSuffix})`);
-          }
-          const totalDocChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
-          if (totalDocChars > 750000) {
-            throw new Error(`ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ (${detailSuffix})`);
-          }
+    // ── Step 3: Submit booking via POST /api/bookings (no direct Firestore addDoc/setDoc from client) ──
+    onProgress?.('Step 3/3 กำลังส่งคิวไปที่ /api/bookings...');
+    const apiRes = await fetchJsonApi<{
+      ok?: boolean;
+      id?: string;
+      booking?: Partial<BookingOrder>;
+      ticket?: CustomerReceiptTicket;
+      createdSlot?: PublicAvailabilitySlot;
+    }>(
+      '/api/bookings',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          booking: apiBookingPayload,
+          slot: apiSlotPayload,
+        }),
+      },
+      20000,
+    );
 
-          // Fallback path: write booking first, then slot sequentially so rules can evaluate exists() instead of existsAfter()
-          let stageFailed: 'bookings' | 'availability' | null = null;
-          let stageErrCode = '';
-          let stageErrMsg = '';
-          try {
-            await withTimeout(
-              setDoc(doc(db, 'bookings', bookingId), firestoreBookingDoc),
-              20000,
-              'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-            );
-            bookingCommitted = true;
-          } catch (bkErr) {
-            stageFailed = 'bookings';
-            stageErrCode =
-              typeof bkErr === 'object' && bkErr !== null && 'code' in bkErr
-                ? String((bkErr as { code?: unknown }).code || '')
-                : bkErr instanceof Error
-                  ? bkErr.name
-                  : 'unknown';
-            stageErrMsg = (bkErr instanceof Error ? bkErr.message : String(bkErr || '')).trim();
-          }
-
-          if (bookingCommitted) {
-            try {
-              await withTimeout(
-                setDoc(doc(db, 'availability', slotId), firestoreSlotDoc),
-                15000,
-                'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
-              );
-            } catch (slotErr) {
-              console.warn('Booking saved but availability slot fallback failed:', {
-                bookingId,
-                slotId,
-                err: slotErr instanceof Error ? slotErr.message : String(slotErr),
-              });
-            }
-            // Booking is safely persisted in Firestore (and visible to Admin immediately)
-            stageFailed = null;
-          }
-
-          if (stageFailed) {
-            const addrLen = String(firestoreBookingDoc.customerAddress || '').length;
-            const authFlag = auth?.currentUser ? 1 : 0;
-            console.error('Booking permission-denied diag:', {
-              stageFailed,
-              stageErrCode,
-              stageErrMsg,
-              errCode,
-              errMsg,
-              dbId: activeFirebaseInfo.firestoreDatabaseId,
-              authFlag,
-              bookingId,
-              cameraId: cam.id,
-              dateKey: input.dateKey,
-              startIso: dt.startIso,
-              endIso: dt.endIso,
-              durationCount: firestoreBookingDoc.durationCount,
-              extraBatteries: firestoreBookingDoc.extraBatteries,
-              handoffMethod: input.handoffMethod,
-              kycReusedFlag,
-              pointsRedeemed: safePointsRedeemed,
-              usedFreeSixth: Boolean(canUseFreeSixth),
-              subtotal: firestoreBookingDoc.subtotal,
-              discountAmount: firestoreBookingDoc.discountAmount,
-              totalPrice: firestoreBookingDoc.totalPrice,
-              depositAmount: firestoreBookingDoc.depositAmount,
-              phoneLen: cleanPhone.length,
-              guardianLen: cleanGuardian.length,
-              socialLen: safeSocialHandle.length,
-              fbLen: safeFacebookHandle.length,
-              nameLen: safeCustomerName.length,
-              addrLen,
-              imgLens: [cleanIdCard.length, cleanSelfie.length, cleanSlip.length],
-              totalDocChars,
-            });
-            const kb = (n: number) => `${Math.round(n / 1024)}K`;
-            const diagCode = `${cam.id}|${input.dateKey}|${firestoreBookingDoc.durationCount}${input.rentalType[0]}|${input.handoffMethod}|kyc=${kycReusedFlag ? 1 : 0}|pts=${safePointsRedeemed}|auth=${authFlag}|db=${activeFirebaseInfo.firestoreDatabaseId}|code=${stageErrCode || errCode || 'pd'}|img=${kb(cleanIdCard.length)}/${kb(cleanSelfie.length)}/${kb(cleanSlip.length)}|p=${cleanPhone.length}/${cleanGuardian.length}|n=${safeCustomerName.length}/${safeSocialHandle.length}/${safeFacebookHandle.length}/${addrLen}|t=${firestoreBookingDoc.totalPrice}`;
-            throw new Error(
-              `ไม่สามารถบันทึกคิวลงระบบได้ [write/${stageFailed}: ${diagCode}] — รายละเอียด: code=${stageErrCode || errCode || 'permission-denied'} | message=${stageErrMsg || errMsg || 'Missing or insufficient permissions'}`,
-            );
-          }
-        } catch (diagErr) {
-          if (diagErr instanceof Error && !diagErr.message.startsWith('{')) {
-            throw diagErr;
-          }
-        }
-        if (!bookingCommitted) {
-          throw new Error(`ไม่สามารถบันทึกคิวลงระบบได้ (${detailSuffix})`);
-        }
-      } else {
-        if (errCode === 'unavailable' || errCode === 'deadline-exceeded') {
-          throw new Error(`ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดยืนยันใหม่ค่ะ (${detailSuffix})`);
-        }
-        throw new Error(`บันทึกการจองไม่สำเร็จ (${detailSuffix})`);
-      }
+    if (!apiRes.ok) {
+      throw new BookingApiFallbackError({
+        status: apiRes.status,
+        reason: apiRes.reason,
+        bookingId,
+        lineId: settings.lineId || '@960njzha',
+      });
     }
 
+    if (apiRes.data?.ticket && apiRes.data.ticket.id) {
+      const returnedTicket = apiRes.data.ticket;
+      activeReceiptTokens.set(returnedTicket.id, returnedTicket.receiptToken || receiptToken);
+      activeReceiptPhoneHashes.set(returnedTicket.id, phoneHash);
+      return returnedTicket;
+    }
+
+    const serverBooking = apiRes.data?.booking;
+    const finalBookingId = serverBooking?.id || apiRes.data?.id || bookingId;
+    const finalReceiptToken = serverBooking?.receiptToken || receiptToken;
     const orderForTicket: BookingOrder = {
-      ...(firestoreBookingDoc as unknown as BookingOrder),
+      ...(apiBookingPayload as unknown as BookingOrder),
+      ...(serverBooking || {}),
+      id: finalBookingId,
+      receiptToken: finalReceiptToken,
       freeKeychainGift,
       usedFreeSixth: Boolean(canUseFreeSixth),
       kycReused: kycReusedFlag,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      createdAt: serverBooking?.createdAt || nowIso,
+      updatedAt: serverBooking?.updatedAt || nowIso,
     };
 
-    const createdPublicSlot: PublicAvailabilitySlot = {
+    const createdPublicSlot: PublicAvailabilitySlot = apiRes.data?.createdSlot || {
       id: slotId,
       cameraId: cam.id,
       rentalType: input.rentalType,
@@ -1998,9 +2157,9 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
       status: 'reserved',
     };
 
-    activeReceiptTokens.set(bookingId, receiptToken);
-    activeReceiptPhoneHashes.set(bookingId, phoneHash);
-    return buildSanitizedReceiptTicket(orderForTicket, receiptToken, settings, cam.realCameraImages, createdPublicSlot);
+    activeReceiptTokens.set(finalBookingId, finalReceiptToken);
+    activeReceiptPhoneHashes.set(finalBookingId, phoneHash);
+    return buildSanitizedReceiptTicket(orderForTicket, finalReceiptToken, settings, cam.realCameraImages, createdPublicSlot);
   }
 
   // Offline LocalStorage fallback when Firebase is unconfigured
@@ -2928,6 +3087,30 @@ export async function fetchBookingsPageAdmin(): Promise<{
   hasMore: boolean;
 }> {
   assertAdminUnlocked();
+  const authHeaders = await getAdminAuthHeaders();
+  const apiRes = await fetchJsonApi<{ orders?: BookingOrder[] } | BookingOrder[]>(
+    '/api/bookings',
+    { method: 'GET', headers: authHeaders },
+    12000,
+  );
+  if (apiRes.ok) {
+    const rawList = Array.isArray(apiRes.data)
+      ? apiRes.data
+      : Array.isArray(apiRes.data?.orders)
+        ? apiRes.data.orders
+        : [];
+    const orders = rawList
+      .map((raw) => ({
+        ...raw,
+        createdAt: tsToIso(raw.createdAt),
+        updatedAt: tsToIso(raw.updatedAt),
+      }))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return { orders, lastDoc: null, hasMore: false };
+  }
+  if (!apiRes.unavailable) {
+    throw new Error(`ดึงรายการคิวจาก /api/bookings ไม่สำเร็จ (${apiRes.reason})`);
+  }
   if (db) {
     try {
       const [bookSnap, condSnap, unitPhotoSnap] = await Promise.all([
@@ -3603,6 +3786,20 @@ export async function clearAllCameraImagesAdmin(): Promise<number> {
 
 export async function confirmBookingDepositAdmin(orderId: string): Promise<void> {
   assertAdminUnlocked();
+  const authHeaders = await getAdminAuthHeaders();
+  const apiRes = await fetchJsonApi<{ ok?: boolean }>(
+    `/api/bookings/${encodeURIComponent(orderId)}`,
+    {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_deposit' }),
+    },
+    12000,
+  );
+  if (apiRes.ok) return;
+  if (!apiRes.unavailable) {
+    throw new Error(`อัปเดตมัดจำผ่าน /api/bookings ไม่สำเร็จ (${apiRes.reason})`);
+  }
   const nowIso = new Date().toISOString();
   if (db) {
     try {
@@ -3644,6 +3841,20 @@ export async function updateBookingStatusAdmin(
   adminNote?: string,
 ): Promise<void> {
   assertAdminUnlocked();
+  const authHeaders = await getAdminAuthHeaders();
+  const apiRes = await fetchJsonApi<{ ok?: boolean }>(
+    `/api/bookings/${encodeURIComponent(orderId)}`,
+    {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'status', status: nextStatus, adminNote }),
+    },
+    12000,
+  );
+  if (apiRes.ok) return;
+  if (!apiRes.unavailable) {
+    throw new Error(`อัปเดตสถานะคิวผ่าน /api/bookings ไม่สำเร็จ (${apiRes.reason})`);
+  }
   const nowIso = new Date().toISOString();
 
   if (db) {
@@ -3876,6 +4087,23 @@ export async function updateBookingStatusAdmin(
 
 export async function completeInspectionRefundAndDeleteAdmin(orderId: string): Promise<void> {
   assertAdminUnlocked();
+  const authHeaders = await getAdminAuthHeaders();
+  const apiRes = await fetchJsonApi<{ ok?: boolean }>(
+    `/api/bookings/${encodeURIComponent(orderId)}`,
+    {
+      method: 'DELETE',
+      headers: authHeaders,
+    },
+    12000,
+  );
+  if (apiRes.ok) {
+    activeReceiptTokens.delete(orderId);
+    activeReceiptPhoneHashes.delete(orderId);
+    return;
+  }
+  if (!apiRes.unavailable) {
+    throw new Error(`ลบคิวผ่าน /api/bookings ไม่สำเร็จ (${apiRes.reason})`);
+  }
   if (db) {
     try {
       const snap = await getDoc(doc(db, 'bookings', orderId));
