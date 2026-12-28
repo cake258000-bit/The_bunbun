@@ -960,7 +960,7 @@ export function buildLineTicketMessage(
     booking.facebookHandle ? `Facebook: ${booking.facebookHandle}` : '',
     `วิธีรับ-ส่ง: ${getHandoffLabel(booking.handoffMethod)}`,
     `ยอดชำระรวม (รวมมัดจำ ฿${booking.depositAmount}): ${formatTHB(booking.totalPrice)}`,
-    'แนบรูปบัตรประชาชน + รูปคู่บัตร + สลิปในเว็บแล้ว รอร้านยืนยันคิวค่ะ/ครับ',
+    'กำลังส่งรูปบัตรประชาชน + รูปคู่บัตร + สลิปโอนเงิน ทางแชต LINE นี้ค่ะ/ครับ',
   ];
   return lines.filter(Boolean).join('\n');
 }

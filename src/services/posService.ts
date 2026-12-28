@@ -1285,9 +1285,10 @@ export function assertNoSlotOverlap(params: {
   cameras: CameraItem[];
   excludeSlotIds?: string[];
   excludeBookingId?: string;
+  allowInactiveCamera?: boolean;
 }): void {
   const cam = findCameraByIdOrThrow(params.cameraId, params.cameras);
-  if (!cam.isActive || cam.totalUnits <= 0) {
+  if (!params.allowInactiveCamera && (!cam.isActive || cam.totalUnits <= 0)) {
     throw new Error(`กล้อง ${cam.name} ปิดรับจองชั่วคราวหรือไม่มีเครื่องพร้อมปล่อยเช่า`);
   }
 
@@ -1320,9 +1321,14 @@ export function assertNoSlotOverlap(params: {
     }
   }
 
-  if (overlappingCount >= cam.totalUnits) {
+  if (!params.allowInactiveCamera && overlappingCount >= cam.totalUnits) {
     throw new Error(
       `ช่วงวันและเวลาที่เลือก (${params.startIso.slice(0, 10)} ${params.startIso.slice(11, 16)}–${params.endIso.slice(11, 16)}) ของรุ่น ${cam.name} คิวเต็มหรือซ้อนกับคิวอื่นแล้ว ไม่สามารถจองซ้ำได้ค่ะ`,
+    );
+  }
+  if (params.allowInactiveCamera && cam.totalUnits > 0 && overlappingCount >= cam.totalUnits) {
+    throw new Error(
+      `ช่วงวันและเวลาที่เลือก (${params.startIso.slice(0, 10)} ${params.startIso.slice(11, 16)}–${params.endIso.slice(11, 16)}) ของรุ่น ${cam.name} มีคิวซ้อนกันเต็มแล้ว กรุณาเลือกเวลาอื่นหรือแก้ไขคิวเดิมค่ะ`,
     );
   }
 }
@@ -1518,13 +1524,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   if (!input.damageLiabilityAccepted || !input.rulesAccepted || !input.pdpaConsentAccepted || !input.socialVerifiedAccepted) {
     throw new Error('กรุณายอมรับเงื่อนไขการเช่า ความรับผิดชอบความเสียหาย และนโยบาย PDPA ให้ครบถ้วน');
   }
-  if (!isValidImageSource(input.paymentSlipImage)) {
-    throw new Error('กรุณาอัปโหลดสลิปโอนเงินให้เรียบร้อย');
-  }
-  const hasBothKycUploads = isValidImageSource(input.idCardImage) && isValidImageSource(input.selfieWithIdImage);
-  if (!input.reuseSavedKyc && !hasBothKycUploads) {
-    throw new Error('กรุณาอัปโหลดรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป');
-  }
+  // Photos (ID card, selfie with ID, payment slip) are sent via LINE — never required or stored on the web.
 
   const safeRawDuration = Number.isFinite(Number(input.durationCount)) ? Number(input.durationCount) : 1;
   const safeRawBat = Number.isFinite(Number(input.extraBatteries)) ? Number(input.extraBatteries) : 0;
@@ -1692,24 +1692,11 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const depositAmount = Math.max(0, Number(cam.depositAmount ?? settings.bookingDepositAmount ?? 100) || 0);
     const totalPrice = Math.max(0, rentalSubtotal - totalDiscount) + depositAmount;
 
-    const cleanIdCard = canReuseSavedKyc && !hasBothKycUploads ? '' : String(input.idCardImage || '').trim();
-    const cleanSelfie = canReuseSavedKyc && !hasBothKycUploads ? '' : String(input.selfieWithIdImage || '').trim();
-    const cleanSlip = String(input.paymentSlipImage || '').trim();
-    const isValidDocImg = (img: string) =>
-      img.length >= 20 &&
-      img.length <= BLUEPRINT_LIMITS.imageDataMax &&
-      isValidImageSource(img);
-    if (!isValidDocImg(cleanSlip)) {
-      throw new Error('ไฟล์รูปภาพสลิปโอนเงินมีขนาดใหญ่เกินไปหรือไม่สมบูรณ์ กรุณาเลือกรูป JPG/PNG ใหม่อีกครั้งค่ะ');
-    }
-    if (!canReuseSavedKyc && (!isValidDocImg(cleanIdCard) || !isValidDocImg(cleanSelfie))) {
-      throw new Error('ไม่พบประวัติยืนยันบัตรสำหรับเบอร์นี้ กรุณาอัปโหลดรูปบัตรประชาชนและรูปคู่บัตรค่ะ');
-    }
-    const totalImgChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
-    if (totalImgChars > 820000) {
-      throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
-    }
-    const kycReusedFlag = canReuseSavedKyc && !hasBothKycUploads;
+    // Customer photos are sent directly to the shop's LINE and are never stored on the web.
+    const cleanIdCard = '';
+    const cleanSelfie = '';
+    const cleanSlip = '';
+    const kycReusedFlag = false;
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const slotId = `slot_${bookingId}`;
@@ -2079,10 +2066,10 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     depositIncludedInTotal: true,
     depositPaid: false,
     depositStatus: 'pending_verify',
-    idCardImage: input.reuseSavedKyc && !hasBothKycUploads ? '' : input.idCardImage,
-    selfieWithIdImage: input.reuseSavedKyc && !hasBothKycUploads ? '' : input.selfieWithIdImage,
-    kycReused: Boolean(input.reuseSavedKyc && !hasBothKycUploads),
-    paymentSlipImage: input.paymentSlipImage,
+    idCardImage: '',
+    selfieWithIdImage: '',
+    kycReused: false,
+    paymentSlipImage: '',
     status: 'pending',
     pointsEarned,
     pointsAwarded: false,
@@ -4204,36 +4191,56 @@ export async function adjustMemberStampsAdmin(uid: string, deltaStamps: number):
 
 export async function createManualBookingAdmin(input: {
   cameraId: string;
-  customerName: string;
-  phone: string;
-  socialHandle: string;
+  customerName?: string;
+  phone?: string;
+  socialHandle?: string;
   rentalType: RentalType;
   dateKey: string;
   startHour: number;
   startMinute?: number;
   durationCount: number;
-  totalPrice: number;
-  extraBatteries: number;
-  rentReflex: boolean;
+  totalPrice?: number;
+  extraBatteries?: number;
+  rentReflex?: boolean;
   status: 'confirmed' | 'active';
-  handoffMethod: HandoffMethod;
+  handoffMethod?: HandoffMethod;
   adminNote?: string;
 }): Promise<BookingOrder> {
   assertAdminUnlocked();
+  if (!DATE_KEY_PATTERN.test(input.dateKey)) {
+    throw new Error('กรุณาเลือกวันที่เริ่มเช่าให้ถูกต้อง');
+  }
+  const safeDurationCount = Math.max(
+    1,
+    Math.min(BLUEPRINT_LIMITS.durationMax, Math.round(Number(input.durationCount) || 1)),
+  );
+  const safeExtraBatteries = Math.max(
+    0,
+    Math.min(BLUEPRINT_LIMITS.extraBatteriesMax, Math.round(Number(input.extraBatteries) || 0)),
+  );
+  const safeHandoffMethod: HandoffMethod = input.handoffMethod || 'grab';
   const dt = computeReturnDateTime(
     input.dateKey,
-    input.startHour,
-    input.rentalType,
-    input.durationCount,
-    input.startMinute ?? 0,
+    Number(input.startHour) || 0,
+    input.rentalType === 'hourly' ? 'hourly' : 'daily',
+    safeDurationCount,
+    Number(input.startMinute) || 0,
   );
-  const isShipping = input.handoffMethod === 'shipping';
+  const isShipping = safeHandoffMethod === 'shipping';
   const transit = isShipping ? computeShippingTransitDates(input.dateKey, dt.returnDateKey) : null;
   const queueStartIso = transit ? transit.queueStartIso : dt.startIso;
   const queueEndIso = transit ? transit.queueEndIso : dt.endIso;
   const nowIso = new Date().toISOString();
   const bookingId = `adm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
-  const cleanPhone = normalizeThaiPhone(input.phone) || '0000000000';
+  const rawPhone = normalizeThaiPhone(input.phone || '');
+  const cleanPhone = rawPhone.length >= BLUEPRINT_LIMITS.phoneMin ? rawPhone : '0000000000';
+  const safeCustomerName =
+    clampStr(input.customerName || '', BLUEPRINT_LIMITS.nameMax) || 'แอดมินลงคิว (หน้าร้าน / แชท)';
+  const safeSocialHandle =
+    clampStr(input.socialHandle || '', BLUEPRINT_LIMITS.socialHandleMax) || '-';
+  const safeSubtotal = Number.isFinite(Number(input.totalPrice))
+    ? Math.max(0, Math.round(Number(input.totalPrice)))
+    : 0;
 
   if (db) {
     const [{ cameras }, slots, settings] = await Promise.all([
@@ -4248,44 +4255,46 @@ export async function createManualBookingAdmin(input: {
       endIso: queueEndIso,
       slots,
       cameras,
+      allowInactiveCamera: true,
     });
-    const shippingFee = isShipping ? Math.max(0, settings.provincialShippingFee ?? 85) : 0;
-    const depositAmount = Math.max(0, cam.depositAmount ?? 100);
+    const safeCameraName = clampStr(cam.name || cam.id, BLUEPRINT_LIMITS.nameMax) || 'Camera';
+    const shippingFee = isShipping ? Math.max(0, Number(settings.provincialShippingFee ?? 85) || 0) : 0;
+    const depositAmount = Math.max(0, Number(cam.depositAmount ?? 100) || 0);
     const phoneHash = await sha256Hex(cleanPhone);
 
     const firestoreOrder = {
       id: bookingId,
       customerUid: `manual_${cleanPhone}`,
       customerEmail: '',
-      customerName: clampStr(input.customerName || 'ลูกค้าหน้าร้าน / แชท', BLUEPRINT_LIMITS.nameMax),
+      customerName: safeCustomerName,
       phone: cleanPhone,
       phoneHash,
       socialPlatform: 'LINE' as const,
-      socialHandle: clampStr(input.socialHandle || '-', BLUEPRINT_LIMITS.socialHandleMax),
+      socialHandle: safeSocialHandle,
       lineContacted: true,
       cameraId: cam.id,
-      cameraName: cam.name,
-      rentalType: input.rentalType,
+      cameraName: safeCameraName,
+      rentalType: input.rentalType === 'hourly' ? ('hourly' as const) : ('daily' as const),
       dateKey: input.dateKey,
-      startIso: dt.startIso,
-      endIso: dt.endIso,
-      durationCount: Math.max(1, Math.round(input.durationCount)),
-      extraBatteries: Math.max(0, Math.round(input.extraBatteries)),
+      startIso: clampStr(dt.startIso, 40),
+      endIso: clampStr(dt.endIso, 40),
+      durationCount: safeDurationCount,
+      extraBatteries: safeExtraBatteries,
       rentReflex: Boolean(input.rentReflex),
       reflexFee: 0,
-      freeKeychainGift: qualifiesOver2DaysBonus(input.rentalType, input.durationCount),
+      freeKeychainGift: qualifiesOver2DaysBonus(input.rentalType, safeDurationCount),
       isManualOfflineBooking: true,
       pointsRedeemed: 0,
-      handoffMethod: input.handoffMethod,
+      handoffMethod: safeHandoffMethod,
       shippingFee,
       deliveryStatus: 'preparing' as const,
       rulesAccepted: true,
       damageLiabilityAccepted: true,
       socialVerifiedAccepted: true,
       pdpaConsentAccepted: true,
-      subtotal: Math.max(0, Math.round(input.totalPrice)),
+      subtotal: safeSubtotal,
       discountAmount: 0,
-      totalPrice: Math.max(0, Math.round(input.totalPrice)) + depositAmount,
+      totalPrice: safeSubtotal + depositAmount,
       depositAmount,
       depositIncludedInTotal: true,
       depositPaid: true,
@@ -4305,12 +4314,12 @@ export async function createManualBookingAdmin(input: {
     const firestoreSlot = {
       id: `slot_${bookingId}`,
       cameraId: cam.id,
-      cameraName: cam.name,
+      cameraName: safeCameraName,
       bookingId,
-      rentalType: input.rentalType,
+      rentalType: input.rentalType === 'hourly' ? ('hourly' as const) : ('daily' as const),
       dateKey: input.dateKey,
-      startIso: queueStartIso,
-      endIso: queueEndIso,
+      startIso: clampStr(queueStartIso, 40),
+      endIso: clampStr(queueEndIso, 40),
       status: input.status === 'active' ? ('active' as const) : ('reserved' as const),
       customerUid: firestoreOrder.customerUid,
       createdAt: serverTimestamp(),
@@ -4344,43 +4353,45 @@ export async function createManualBookingAdmin(input: {
     endIso: queueEndIso,
     slots,
     cameras,
+    allowInactiveCamera: true,
   });
 
-  const shippingFee = isShipping ? Math.max(0, settings.provincialShippingFee ?? 85) : 0;
-  const depositAmount = Math.max(0, cam.depositAmount ?? 100);
+  const safeCameraName = clampStr(cam.name || cam.id, BLUEPRINT_LIMITS.nameMax) || 'Camera';
+  const shippingFee = isShipping ? Math.max(0, Number(settings.provincialShippingFee ?? 85) || 0) : 0;
+  const depositAmount = Math.max(0, Number(cam.depositAmount ?? 100) || 0);
 
   const order: BookingOrder = {
     id: bookingId,
     customerUid: `manual_${cleanPhone}`,
     customerEmail: '',
-    customerName: clampStr(input.customerName || 'ลูกค้าหน้าร้าน / แชท', BLUEPRINT_LIMITS.nameMax),
+    customerName: safeCustomerName,
     phone: cleanPhone,
     socialPlatform: 'LINE',
-    socialHandle: clampStr(input.socialHandle || '-', BLUEPRINT_LIMITS.socialHandleMax),
+    socialHandle: safeSocialHandle,
     lineContacted: true,
     cameraId: cam.id,
-    cameraName: cam.name,
-    rentalType: input.rentalType,
+    cameraName: safeCameraName,
+    rentalType: input.rentalType === 'hourly' ? 'hourly' : 'daily',
     dateKey: input.dateKey,
     startIso: dt.startIso,
     endIso: dt.endIso,
-    durationCount: Math.max(1, Math.round(input.durationCount)),
-    extraBatteries: Math.max(0, Math.round(input.extraBatteries)),
+    durationCount: safeDurationCount,
+    extraBatteries: safeExtraBatteries,
     rentReflex: Boolean(input.rentReflex),
     reflexFee: 0,
-    freeKeychainGift: qualifiesOver2DaysBonus(input.rentalType, input.durationCount),
+    freeKeychainGift: qualifiesOver2DaysBonus(input.rentalType, safeDurationCount),
     isManualOfflineBooking: true,
     pointsRedeemed: 0,
-    handoffMethod: input.handoffMethod,
+    handoffMethod: safeHandoffMethod,
     shippingFee,
     deliveryStatus: 'preparing',
     rulesAccepted: true,
     damageLiabilityAccepted: true,
     socialVerifiedAccepted: true,
     pdpaConsentAccepted: true,
-    subtotal: Math.max(0, Math.round(input.totalPrice)),
+    subtotal: safeSubtotal,
     discountAmount: 0,
-    totalPrice: Math.max(0, Math.round(input.totalPrice)) + depositAmount,
+    totalPrice: safeSubtotal + depositAmount,
     depositAmount,
     depositIncludedInTotal: true,
     depositPaid: true,
@@ -4400,9 +4411,9 @@ export async function createManualBookingAdmin(input: {
   const slot: AvailabilitySlot = {
     id: `slot_${bookingId}`,
     cameraId: cam.id,
-    cameraName: cam.name,
+    cameraName: safeCameraName,
     bookingId,
-    rentalType: input.rentalType,
+    rentalType: input.rentalType === 'hourly' ? 'hourly' : 'daily',
     dateKey: input.dateKey,
     startIso: queueStartIso,
     endIso: queueEndIso,

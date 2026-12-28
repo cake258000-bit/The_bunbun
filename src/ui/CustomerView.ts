@@ -1576,42 +1576,22 @@ export class CustomerController {
               </div>
             </div>
 
-            <!-- ③ Document Uploads -->
-            <div id="doc-uploads-section" class="rounded-2xl border border-[#EBCBD6] bg-white p-4 space-y-2.5">
+            <!-- ③ Photos Sent via LINE (No web storage) -->
+            <div id="doc-uploads-section" class="rounded-2xl border border-[#06C755]/35 bg-[#F4FFF8] p-4 space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="flex items-center gap-2 font-display text-sm font-semibold text-[#23191E]">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#B9375E] text-[11px] font-bold text-white">3</span>
-                  ${this.isReusingSavedKyc() ? 'แนบสลิปโอนเงิน (ใช้รูปบัตรเดิมแล้ว ✓)' : 'แนบรูปเอกสาร & สลิปโอนเงิน (3 รูป)'}
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#06C755] text-[11px] font-bold text-white">3</span>
+                  ส่งรูปยืนยันตัวตน &amp; สลิปทาง LINE ร้าน
                 </p>
-                ${
-                  this.isReusingSavedKyc()
-                    ? `<button type="button" data-override-kyc="1" class="text-[11px] font-semibold text-emerald-800 underline underline-offset-2 hover:text-[#23191E]">เปลี่ยนรูปบัตรใหม่</button>`
-                    : this.phoneKycVerified && this.overrideSavedKyc
-                      ? `<button type="button" data-reuse-kyc="1" class="text-[11px] font-semibold text-[#9E2B4D] underline underline-offset-2 hover:text-[#23191E]">ใช้รูปบัตรเดิมแทน</button>`
-                      : ''
-                }
+                <span class="text-[11px] font-semibold text-[#059440]">ไม่เก็บรูปไว้บนเว็บ ✓</span>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                ${
-                  this.isReusingSavedKyc()
-                    ? `<div class="flex flex-col items-center justify-center rounded-2xl border-2 border-emerald-300 bg-emerald-50/60 p-3 text-center">
-                         <div class="h-20 flex flex-col items-center justify-center text-emerald-800 space-y-1">
-                           <span class="text-lg font-bold">✓</span>
-                           <span class="text-[11px] font-semibold leading-tight">บัตรประชาชน</span>
-                           <span class="text-[10px] text-emerald-700">ใช้ข้อมูลเดิม</span>
-                         </div>
-                       </div>
-                       <div class="flex flex-col items-center justify-center rounded-2xl border-2 border-emerald-300 bg-emerald-50/60 p-3 text-center">
-                         <div class="h-20 flex flex-col items-center justify-center text-emerald-800 space-y-1">
-                           <span class="text-lg font-bold">✓</span>
-                           <span class="text-[11px] font-semibold leading-tight">รูปคู่บัตร</span>
-                           <span class="text-[10px] text-emerald-700">ใช้ข้อมูลเดิม</span>
-                         </div>
-                       </div>`
-                    : `${this.renderUploadCard('idCard', '1. บัตรประชาชน', this.idCardImage, false)}
-                       ${this.renderUploadCard('selfie', '2. รูปคู่บัตรประชาชน', this.selfieWithIdImage, false)}`
-                }
-                ${this.renderUploadCard('slip', this.isReusingSavedKyc() ? 'แนบสลิปโอนเงิน' : '3. สลิปโอนเงิน', this.paymentSlipImage, false)}
+              <p class="text-xs text-[#375142] leading-relaxed">
+                ไม่ต้องอัปโหลดรูปในหน้าเว็บค่ะ — กดยืนยันคิวด้านล่างได้เลย แล้วส่งรูปทั้ง 3 ใบให้ร้านทาง <strong>LINE ${escapeHtml(settings.lineId)}</strong> พร้อมรหัสตั๋ว:
+              </p>
+              <div class="grid grid-cols-3 gap-2 text-center text-[11px] font-semibold text-[#23191E]">
+                <div class="rounded-xl border border-[#06C755]/25 bg-white px-2 py-2.5">1. บัตรประชาชน</div>
+                <div class="rounded-xl border border-[#06C755]/25 bg-white px-2 py-2.5">2. รูปคู่บัตร</div>
+                <div class="rounded-xl border border-[#06C755]/25 bg-white px-2 py-2.5">3. สลิปโอนเงิน</div>
               </div>
             </div>
 
@@ -1622,7 +1602,7 @@ export class CustomerController {
                 <span class="leading-relaxed text-[#23191E]">
                   <strong class="inline-flex items-center gap-1.5 text-[#9E2B4D]"><span class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#B9375E] text-[11px] font-bold text-white">4</span>ยอมรับข้อตกลงทั้งหมดก่อนออกตั๋ว *</strong><br />
                   <span class="text-[11px] text-[#4A353F]">
-                    ชดใช้ค่าเสียหายทุกกรณีหากกล้องเสียหายและเช็กสภาพก่อน–หลังใช้ · ข้อมูล IG/FB/ผู้ปกครองเป็นความจริง · พร้อมส่งตั๋วเข้า LINE ${escapeHtml(settings.lineId)} · ยอมรับกฎการเช่าและ PDPA ให้ร้านเก็บภาพบัตรเพื่อยืนยันตัวตน
+                    ชดใช้ค่าเสียหายทุกกรณีหากกล้องเสียหายและเช็กสภาพก่อน–หลังใช้ · ข้อมูล IG/FB/ผู้ปกครองเป็นความจริง · พร้อมส่งตั๋วและรูปยืนยันตัวตน/สลิปทาง LINE ${escapeHtml(settings.lineId)} · ยอมรับกฎการเช่าและนโยบาย PDPA
                   </span>
                 </span>
               </label>
@@ -1757,17 +1737,6 @@ export class CustomerController {
             </div>
           </div>
         </header>
-
-        <!-- Always-visible Stable Browser Notice -->
-        <div class="border-b border-amber-300 bg-amber-50 text-amber-950">
-          <div class="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2.5 text-xs">
-            <p class="leading-snug">
-              <strong>⚠️ แนะนำให้เปิดผ่าน Safari (iPhone) หรือ Chrome (Android) เท่านั้น</strong>
-              — เพื่อความเสถียรในการแนบรูปและจองคิว หากเปิดผ่านในแอป IG / LINE / Facebook / TikTok อาจลงคิวไม่ได้ค่ะ
-            </p>
-            ${this.renderBrowserBannerActions(false)}
-          </div>
-        </div>
 
         <!-- Editorial Boutique Hero Section -->
         <section class="border-b border-[#EBCBD6] bg-gradient-to-b from-[#FFF9FB] to-[#FCF0F4]">
@@ -3130,8 +3099,8 @@ export class CustomerController {
                 </div>
               </div>
 
-              <div class="pt-2 border-t border-dashed border-[#EBCBD6] text-[11px] text-[#6E5660]">
-                เอกสารและสลิปส่งเข้าสู่ระบบแอดมินเรียบร้อยแล้ว (บันทึกรหัสตั๋ว #${escapeHtml(ticket.id.toUpperCase())} ไว้สำหรับเช็กรูปกล้อง)
+              <div class="pt-2 border-t border-dashed border-[#EBCBD6] text-[11px] text-[#059440] font-medium">
+                ลงคิวสำเร็จแล้วค่ะ (ไม่เก็บรูปบัตรบนเว็บ) — กรุณากดปุ่มสีเขียวด้านล่างเพื่อส่งตั๋ว <strong>#</strong>${escapeHtml(ticket.id.toUpperCase())} พร้อม<strong>รูปบัตรประชาชน + รูปคู่บัตร + สลิปโอนเงิน</strong> ทาง LINE ${escapeHtml(settings.lineId)}
               </div>
             </div>
 
@@ -3145,14 +3114,14 @@ export class CustomerController {
 
         <div class="text-center space-y-2">
           <div class="flex flex-wrap items-center justify-center gap-2">
-            <a href="${escapeHtml(ticket.lineTicketUrl)}" target="_blank" rel="noopener noreferrer" data-send-line-ticket="1" class="min-h-[44px] inline-flex items-center justify-center rounded-full bg-[#06C755] px-7 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-90">
-              ส่งตั๋วให้ร้านใน LINE ${escapeHtml(settings.lineId)} ทันที →
+            <a href="${escapeHtml(ticket.lineTicketUrl)}" target="_blank" rel="noopener noreferrer" data-send-line-ticket="1" class="min-h-[46px] inline-flex items-center justify-center rounded-full bg-[#06C755] px-7 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-90">
+              ส่งตั๋ว &amp; รูปยืนยันตัวตนใน LINE ${escapeHtml(settings.lineId)} →
             </a>
             <button type="button" data-copy-line-ticket="1" class="min-h-[44px] rounded-full border border-[#DFB9C7] bg-white px-5 py-3 text-xs font-semibold text-[#23191E] hover:border-[#B9375E]">
               คัดลอกข้อความตั๋วคิว
             </button>
           </div>
-          <p class="text-[11px] text-[#6E5660]">ระบบคัดลอกรายละเอียดตั๋วให้อัตโนมัติเมื่อกดส่ง LINE</p>
+          <p class="text-[11px] text-[#6E5660]">ระบบคัดลอกรายละเอียดตั๋วให้อัตโนมัติเมื่อกดเปิด LINE แล้วแนบรูปทั้ง 3 ใบส่งให้ร้านได้เลยค่ะ</p>
         </div>
 
         <div class="pt-2 border-t border-[#EBCBD6] flex justify-end">
@@ -3384,6 +3353,11 @@ export class CustomerController {
   }
 
   private renderInAppBrowserModal(): string {
+    // Photos are now sent via LINE instead of uploaded on the web, so every browser can book directly.
+    return '';
+  }
+
+  private renderInAppBrowserModalLegacy(): string {
     if (this.inAppBrowserWarningDismissed) return '';
     const launch = this.getExternalBrowserLaunchInfo();
     const appName = launch.appName;
@@ -3533,17 +3507,7 @@ export class CustomerController {
     if (!this.socialHandle.trim() || !this.facebookHandle.trim()) {
       missing.push('ชื่อบัญชี Instagram (IG) และ Facebook');
     }
-    if (this.isReusingSavedKyc()) {
-      if (!this.paymentSlipImage) {
-        missing.push('แนบสลิปโอนเงิน');
-      }
-    } else {
-      const attachedDocs =
-        (this.idCardImage ? 1 : 0) + (this.selfieWithIdImage ? 1 : 0) + (this.paymentSlipImage ? 1 : 0);
-      if (attachedDocs < 3) {
-        missing.push(`แนบรูปบัตรประชาชน รูปคู่บัตร และสลิป (${attachedDocs}/3 รูป)`);
-      }
-    }
+    // Photos are sent via LINE instead of uploaded in the browser.
     if (
       !this.damageLiabilityAccepted ||
       !this.socialVerifiedAccepted ||
@@ -3586,17 +3550,13 @@ export class CustomerController {
       } px-3.5 py-2.5 text-[11px] space-y-1">
         ${
           missingItems.length === 0
-            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูล ${
-                this.isReusingSavedKyc() ? 'แนบสลิปโอนเงิน' : 'แนบรูป 3 ใบ'
-              } และติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย</p>`
-            : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอก/แนบให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
+            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูลและติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย (ค่อยส่งรูปบัตร &amp; สลิปทาง LINE ร้าน)</p>`
+            : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอกให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
                <ul class="space-y-1">${missingItems
                  .map((m) => {
                    const target = m.includes('ข้อตกลง')
                      ? '#all-agreements-section'
-                     : m.includes('แนบ')
-                       ? '#doc-uploads-section'
-                       : '#customer-info-section';
+                     : '#customer-info-section';
                    return `<li><button type="button" data-jump-missing="${target}" class="text-left underline decoration-[#B9375E]/50 underline-offset-2 hover:text-[#B9375E] touch-manipulation">• ${escapeHtml(m)}</button></li>`;
                  })
                  .join('')}</ul>`
@@ -3648,15 +3608,7 @@ export class CustomerController {
     if (!this.validateStep2CustomerInfo()) {
       return false;
     }
-    const reusingKyc = this.isReusingSavedKyc();
-    if (!this.paymentSlipImage || (!reusingKyc && (!this.idCardImage || !this.selfieWithIdImage))) {
-      const msg = reusingKyc
-        ? 'กรุณาแนบสลิปโอนเงินให้เรียบร้อยก่อนยืนยันคิวค่ะ (ไม่ต้องส่งบัตรซ้ำ)'
-        : 'กรุณาถ่ายรูปหรือแนบรูปบัตรประชาชน รูปคู่บัตร และสลิปโอนเงินให้ครบทั้ง 3 รูป';
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
-      return false;
-    }
+    // Photos are sent via LINE instead of uploaded on the website.
     if (
       !this.damageLiabilityAccepted ||
       !this.socialVerifiedAccepted ||
@@ -3764,10 +3716,10 @@ export class CustomerController {
         damageLiabilityAccepted: this.damageLiabilityAccepted,
         rulesAccepted: this.rulesAccepted,
         pdpaConsentAccepted: this.pdpaConsentAccepted,
-        idCardImage: this.isReusingSavedKyc() ? '' : this.idCardImage,
-        selfieWithIdImage: this.isReusingSavedKyc() ? '' : this.selfieWithIdImage,
-        reuseSavedKyc: this.isReusingSavedKyc(),
-        paymentSlipImage: this.paymentSlipImage,
+        idCardImage: '',
+        selfieWithIdImage: '',
+        reuseSavedKyc: false,
+        paymentSlipImage: '',
       });
 
       const wasShipping = this.handoffMethod === 'shipping';

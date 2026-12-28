@@ -2617,7 +2617,9 @@ export class AdminController {
               ? 'กำลังดึงรูปบัตรจากคลังลูกค้าประจำ...'
               : o.kycReused
                 ? 'ไม่พบรูปบัตรในคลัง (อาจถูกลบตามคำขอ PDPA)'
-                : 'ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)';
+                : o.isManualOfflineBooking
+                  ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)'
+                  : 'ลูกค้าส่งรูปทาง LINE ร้าน (ไม่เก็บบนเว็บ)';
             return `
               <div class="space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2669,7 +2671,7 @@ export class AdminController {
                         ? `<button data-zoom-img="${escapeHtml(o.paymentSlipImage)}" data-zoom-title="สลิปโอนเงิน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
                             <img src="${escapeHtml(o.paymentSlipImage)}" alt="Payment Slip" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
                           </button>`
-                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)</div>`
+                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">${o.isManualOfflineBooking ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)' : 'ลูกค้าส่งสลิปทาง LINE ร้าน (ไม่เก็บบนเว็บ)'}</div>`
                     }
                   </div>
                 </div>
@@ -3293,11 +3295,11 @@ export class AdminController {
         <div class="w-full max-w-lg rounded-2xl border border-[#FF4D8D]/40 bg-[#131116] p-6 my-8 space-y-4 shadow-2xl">
           <div class="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
             <div>
-              <p class="text-xs font-semibold text-[#FF4D8D]">${draft.mode === 'create' ? 'ลงคิวลูกค้าที่ไม่ได้จองในเว็บ / จองในเว็บแล้วไม่ขึ้น' : 'จัดการและแก้ไขคิวกล้อง'}</p>
+              <p class="text-xs font-semibold text-[#FF4D8D]">${draft.mode === 'create' ? 'ลงคิวด่วน · ใส่แค่รุ่นกล้องกับวัน-เวลาได้เลย' : 'จัดการและแก้ไขคิวกล้อง'}</p>
               <h3 class="font-display text-lg font-semibold text-white">
                 ${
                   draft.mode === 'create'
-                    ? 'กรอกคิวลูกค้าลงระบบ (หน้าร้านจะขึ้นเต็มทันที)'
+                    ? 'ลงคิวปิดช่วงเวลาเต็ม (ไม่ต้องกรอกชื่อ)'
                     : draft.order
                       ? `แก้ไขคิวตั๋ว #${escapeHtml(draft.order.id.slice(-8).toUpperCase())} (คุณ ${escapeHtml(draft.order.customerName)})`
                       : 'แก้ไขช่วงเวลาและสถานะคิว'
@@ -3307,89 +3309,26 @@ export class AdminController {
             <button type="button" id="close-edit-queue-modal-btn" class="rounded-lg border border-white/15 px-3 py-1 text-xs text-zinc-400 hover:text-white">ปิด</button>
           </div>
 
-          <form id="admin-edit-queue-form" class="space-y-3 text-xs">
-            ${
-              draft.mode === 'create'
-                ? `<div class="rounded-xl border border-[#FF4D8D]/25 bg-[#0B0A0D] p-3.5 space-y-2.5">
-                    <p class="text-[11px] font-semibold text-[#FF85B3]">ข้อมูลลูกค้าที่จอง (นอกเว็บ / LINE / จองไม่ขึ้น)</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label class="block text-zinc-400 mb-1">ชื่อลูกค้า / ชื่อเรียก *</label>
-                        <input type="text" name="customerName" required value="${escapeHtml(draft.customerName)}" placeholder="เช่น คุณนุ่น (จองทาง LINE)" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
-                      </div>
-                      <div>
-                        <label class="block text-zinc-400 mb-1">เบอร์โทรลูกค้า</label>
-                        <input type="tel" name="phone" value="${escapeHtml(draft.phone)}" placeholder="08x-xxx-xxxx" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white tabular-nums" />
-                      </div>
-                      <div>
-                        <label class="block text-zinc-400 mb-1">เบอร์ผู้ปกครอง (ถ้ามี)</label>
-                        <input type="tel" name="guardianPhone" value="${escapeHtml(draft.guardianPhone)}" placeholder="08x-xxx-xxxx" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white tabular-nums" />
-                      </div>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label class="block text-zinc-400 mb-1">ช่องทางหลัก</label>
-                        <select name="socialPlatform" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white">
-                          <option value="LINE" ${draft.socialPlatform === 'LINE' ? 'selected' : ''}>LINE</option>
-                          <option value="IG" ${draft.socialPlatform === 'IG' ? 'selected' : ''}>IG</option>
-                          <option value="FB" ${draft.socialPlatform === 'FB' ? 'selected' : ''}>Facebook</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label class="block text-zinc-400 mb-1">ชื่อบัญชี IG / LINE</label>
-                        <input type="text" name="socialHandle" value="${escapeHtml(draft.socialHandle)}" placeholder="@ชื่อบัญชี (เว้นได้)" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
-                      </div>
-                      <div>
-                        <label class="block text-zinc-400 mb-1">ชื่อ Facebook</label>
-                        <input type="text" name="facebookHandle" value="${escapeHtml(draft.facebookHandle)}" placeholder="ชื่อเฟซ (เว้นได้)" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
-                      </div>
-                    </div>
-                  </div>`
-                : ''
-            }
-
+          <form id="admin-edit-queue-form" novalidate class="space-y-3 text-xs">
             <div>
               <label class="block text-zinc-400 mb-1">รุ่นกล้อง</label>
-              <select name="cameraId" required class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white">
+              <select name="cameraId" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white">
                 ${cameras
                   .map(
                     (c) =>
-                      `<option value="${escapeHtml(c.id)}" ${c.id === draft.cameraId ? 'selected' : ''}>${escapeHtml(c.name)} (${c.availableUnits}/${c.totalUnits} เครื่อง)</option>`,
+                      `<option value="${escapeHtml(c.id)}" ${c.id === draft.cameraId ? 'selected' : ''}>${escapeHtml(c.name)} (${c.availableUnits}/${c.totalUnits} เครื่อง)${!c.isActive ? ' · ปิดหน้าเว็บ' : ''}</option>`,
                   )
                   .join('')}
               </select>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-zinc-400 mb-1">รูปแบบการเช่า</label>
-                <select name="rentalType" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white">
-                  <option value="daily" ${draft.rentalType === 'daily' ? 'selected' : ''}>รายวัน</option>
-                  <option value="hourly" ${draft.rentalType === 'hourly' ? 'selected' : ''}>รายชั่วโมง</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-zinc-400 mb-1">สถานะคิว (การแสดงผลหน้าเว็บ)</label>
-                <select name="slotStatus" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white">
-                  <option value="reserved" ${draft.slotStatus === 'reserved' ? 'selected' : ''}>จองแล้ว (ขึ้นว่าเต็ม)</option>
-                  <option value="active" ${draft.slotStatus === 'active' ? 'selected' : ''}>กำลังเช่า (ขึ้นว่าเต็ม)</option>
-                  ${
-                    draft.mode !== 'create'
-                      ? `<option value="completed" ${draft.slotStatus === 'completed' ? 'selected' : ''}>คืนกล้องแล้ว (เปิดคิวว่าง)</option>
-                         <option value="cancelled" ${draft.slotStatus === 'cancelled' ? 'selected' : ''}>ยกเลิกคิว (เปิดคิวว่าง)</option>`
-                      : ''
-                  }
-                </select>
-              </div>
-            </div>
-
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-zinc-400 mb-1">วันที่เริ่ม</label>
-                <input type="date" name="dateKey" required value="${escapeHtml(draft.dateKey)}" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white tabular-nums" />
+                <input type="date" name="dateKey" value="${escapeHtml(draft.dateKey)}" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white tabular-nums" />
               </div>
               <div>
-                <label class="block text-zinc-400 mb-1">เวลาเริ่ม (00:00 – เที่ยงคืนอีกวัน)</label>
+                <label class="block text-zinc-400 mb-1">เวลาเริ่ม</label>
                 <div class="grid grid-cols-2 gap-1.5">
                   <select name="startHour" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-2.5 py-2 text-sm text-white tabular-nums">
                     ${OPERATING_HOURS.map(
@@ -3407,44 +3346,117 @@ export class AdminController {
               </div>
               <div>
                 <label class="block text-zinc-400 mb-1">จำนวน (${draft.rentalType === 'hourly' ? 'ชม.' : 'วัน'})</label>
-                <input type="number" name="durationCount" min="1" max="365" required value="${draft.durationCount}" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white tabular-nums" />
+                <input type="number" name="durationCount" min="1" max="365" value="${draft.durationCount}" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white tabular-nums" />
               </div>
             </div>
 
-            ${
-              draft.mode === 'create'
-                ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                    <div>
-                      <label class="block text-zinc-400 mb-1">ค่าเช่าที่ตกลง (บาท · เว้นว่าง = อัตโนมัติ ฿${autoRentalPrice})</label>
-                      <input type="number" name="customPriceText" min="0" value="${escapeHtml(draft.customPriceText)}" placeholder="${autoRentalPrice}" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white tabular-nums" />
-                    </div>
-                    <label class="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 cursor-pointer text-[11px] text-rose-200">
-                      <input type="checkbox" name="blockAllUnits" ${draft.blockAllUnits ? 'checked' : ''} class="mt-0.5 accent-[#FF4D8D] shrink-0" />
-                      <span>ปิดคิวขึ้น <strong>เต็ม</strong> ทั้งรุ่นในช่วงเวลานี้ (ห้ามลูกค้าอื่นกดจองซ้ำ)</span>
-                    </label>
-                  </div>`
-                : ''
-            }
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-zinc-400 mb-1">รูปแบบการเช่า</label>
+                <select name="rentalType" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white">
+                  <option value="daily" ${draft.rentalType === 'daily' ? 'selected' : ''}>รายวัน</option>
+                  <option value="hourly" ${draft.rentalType === 'hourly' ? 'selected' : ''}>รายชั่วโมง</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-zinc-400 mb-1">สถานะคิว</label>
+                <select name="slotStatus" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white">
+                  <option value="reserved" ${draft.slotStatus === 'reserved' ? 'selected' : ''}>จองแล้ว (ขึ้นว่าเต็ม)</option>
+                  <option value="active" ${draft.slotStatus === 'active' ? 'selected' : ''}>กำลังเช่า (ขึ้นว่าเต็ม)</option>
+                  ${
+                    draft.mode !== 'create'
+                      ? `<option value="completed" ${draft.slotStatus === 'completed' ? 'selected' : ''}>คืนกล้องแล้ว (เปิดคิวว่าง)</option>
+                         <option value="cancelled" ${draft.slotStatus === 'cancelled' ? 'selected' : ''}>ยกเลิกคิว (เปิดคิวว่าง)</option>`
+                      : ''
+                  }
+                </select>
+              </div>
+            </div>
 
-            <div class="rounded-xl border border-white/10 bg-[#0B0A0D] px-3.5 py-2.5 text-xs space-y-1">
-              <p class="text-zinc-400">ช่วงเวลาคิวที่จะแสดงผลในระบบ:</p>
-              <p id="queue-edit-return-preview" class="font-semibold text-[#FF85B3] tabular-nums">
-                เริ่ม ${escapeHtml(previewRet.startIso.replace('T', ' ').slice(0, 16))} → คืน ${escapeHtml(previewRet.endIso.replace('T', ' ').slice(0, 16))}
-              </p>
+            <!-- Live Pickup / Return Time Preview (Large & Clear) -->
+            <div class="rounded-xl border border-[#FF4D8D]/30 bg-[#0B0A0D] p-3.5 space-y-2">
+              <p class="text-[11px] font-medium text-zinc-400">ช่วงเวลาคิวที่จะขึ้นในระบบ:</p>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="rounded-lg border border-white/10 bg-[#131116] px-3 py-2">
+                  <p class="text-[10px] text-zinc-400">เริ่มรับ</p>
+                  <p id="queue-edit-start-preview" class="font-display text-sm sm:text-base font-bold text-white tabular-nums leading-snug">
+                    ${escapeHtml(previewRet.startIso.slice(0, 10))} · ${escapeHtml(previewRet.startIso.slice(11, 16))} น.
+                  </p>
+                </div>
+                <div class="rounded-lg border border-[#FF4D8D]/35 bg-[#131116] px-3 py-2">
+                  <p class="text-[10px] text-[#FF85B3]">กำหนดคืน</p>
+                  <p id="queue-edit-end-preview" class="font-display text-sm sm:text-base font-bold text-[#FF85B3] tabular-nums leading-snug">
+                    ${escapeHtml(previewRet.endIso.slice(0, 10))} · ${escapeHtml(previewRet.endIso.slice(11, 16))} น.
+                  </p>
+                </div>
+              </div>
               ${
                 over2Days
-                  ? `<p class="text-[11px] font-medium text-emerald-300">🎁 เช่าเกิน 2 วัน: ระบบเพิ่มเช่ารีเฟลกซ์ฟรี (คืนพร้อมกล้อง) + แถมพวงกุญแจสุ่มให้อัตโนมัติ</p>`
+                  ? `<p class="text-[11px] font-medium text-emerald-300">🎁 เช่าเกิน 2 วัน: ระบบเพิ่มเช่ารีเฟลกซ์ฟรี + พวงกุญแจสุ่มให้อัตโนมัติ</p>`
                   : ''
               }
             </div>
 
             ${
-              draft.order || draft.mode === 'create'
-                ? `<div>
-                    <label class="block text-zinc-400 mb-1">หมายเหตุคิว${draft.order ? 'ถึงลูกค้า' : ' (บันทึกภายในแอดมิน)'}</label>
-                    <input type="text" name="adminNote" value="${escapeHtml(draft.adminNote)}" placeholder="${draft.mode === 'create' ? 'เช่น ลูกค้าโอนมัดจำทาง LINE แล้ว · มารับหน้าร้าน' : 'เช่น แอดมินเลื่อนคิวให้ตามที่ตกลงใน LINE'}" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white" />
-                  </div>`
-                : ''
+              draft.mode === 'create'
+                ? `<details class="rounded-xl border border-white/10 bg-[#0B0A0D] px-3.5 py-2.5" ${
+                    draft.customerName || draft.phone || draft.socialHandle || draft.facebookHandle || draft.customPriceText || draft.adminNote ? 'open' : ''
+                  }>
+                    <summary class="cursor-pointer flex items-center justify-between text-[11px] font-semibold text-zinc-300 hover:text-white select-none list-none">
+                      <span>ข้อมูลลูกค้า / ราคา / หมายเหตุ (ไม่บังคับ — เว้นว่างได้)</span>
+                      <span class="text-[#FF85B3]">แตะเปิด ▾</span>
+                    </summary>
+                    <div class="space-y-2.5 pt-3">
+                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label class="block text-zinc-400 mb-1">ชื่อลูกค้า (เว้นได้)</label>
+                          <input type="text" name="customerName" value="${escapeHtml(draft.customerName)}" placeholder="เว้นว่าง = แอดมินลงคิว" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label class="block text-zinc-400 mb-1">เบอร์โทร (เว้นได้)</label>
+                          <input type="tel" name="phone" value="${escapeHtml(draft.phone)}" placeholder="08x-xxx-xxxx" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white tabular-nums" />
+                        </div>
+                        <div>
+                          <label class="block text-zinc-400 mb-1">เบอร์ผู้ปกครอง (เว้นได้)</label>
+                          <input type="tel" name="guardianPhone" value="${escapeHtml(draft.guardianPhone)}" placeholder="08x-xxx-xxxx" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white tabular-nums" />
+                        </div>
+                      </div>
+                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label class="block text-zinc-400 mb-1">ช่องทางหลัก</label>
+                          <select name="socialPlatform" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white">
+                            <option value="LINE" ${draft.socialPlatform === 'LINE' ? 'selected' : ''}>LINE</option>
+                            <option value="IG" ${draft.socialPlatform === 'IG' ? 'selected' : ''}>IG</option>
+                            <option value="FB" ${draft.socialPlatform === 'FB' ? 'selected' : ''}>Facebook</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label class="block text-zinc-400 mb-1">IG / LINE (เว้นได้)</label>
+                          <input type="text" name="socialHandle" value="${escapeHtml(draft.socialHandle)}" placeholder="@ชื่อบัญชี" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label class="block text-zinc-400 mb-1">Facebook (เว้นได้)</label>
+                          <input type="text" name="facebookHandle" value="${escapeHtml(draft.facebookHandle)}" placeholder="ชื่อเฟซ" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
+                        </div>
+                      </div>
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label class="block text-zinc-400 mb-1">ค่าเช่า (บาท · เว้นว่าง = ฿${autoRentalPrice})</label>
+                          <input type="number" name="customPriceText" min="0" value="${escapeHtml(draft.customPriceText)}" placeholder="${autoRentalPrice}" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white tabular-nums" />
+                        </div>
+                        <div>
+                          <label class="block text-zinc-400 mb-1">หมายเหตุภายใน (เว้นได้)</label>
+                          <input type="text" name="adminNote" value="${escapeHtml(draft.adminNote)}" placeholder="เช่น ลงคิวทาง LINE" class="w-full rounded-xl border border-white/15 bg-[#131116] px-3 py-2 text-sm text-white" />
+                        </div>
+                      </div>
+                    </div>
+                  </details>`
+                : draft.order
+                  ? `<div>
+                      <label class="block text-zinc-400 mb-1">หมายเหตุคิวถึงลูกค้า</label>
+                      <input type="text" name="adminNote" value="${escapeHtml(draft.adminNote)}" placeholder="เช่น แอดมินเลื่อนคิวให้ตามที่ตกลงใน LINE" class="w-full rounded-xl border border-white/15 bg-[#09090B] px-3 py-2 text-sm text-white" />
+                    </div>`
+                  : ''
             }
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
@@ -3460,7 +3472,7 @@ export class AdminController {
                   ยกเลิก
                 </button>
                 <button type="submit" class="rounded-xl bg-[#FF4D8D] px-5 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#FF6BA0] disabled:opacity-50" ${this.queueEditBusy ? 'disabled' : ''}>
-                  ${this.queueEditBusy ? 'กำลังบันทึก...' : draft.mode === 'create' ? 'ลงคิวและปิดช่วงเวลาเต็ม' : 'บันทึกคิว'}
+                  ${this.queueEditBusy ? 'กำลังบันทึก...' : draft.mode === 'create' ? 'ยืนยันลงคิวทันที' : 'บันทึกคิว'}
                 </button>
               </div>
             </div>
@@ -3900,10 +3912,16 @@ export class AdminController {
             this.queueEditDraft.blockAllUnits = Boolean(fd.get('blockAllUnits'));
           }
         }
-        const previewEl = root.querySelector('#queue-edit-return-preview');
-        if (previewEl) {
+        const startPreviewEl = root.querySelector('#queue-edit-start-preview');
+        const endPreviewEl = root.querySelector('#queue-edit-end-preview');
+        if (startPreviewEl || endPreviewEl) {
           const ret = computeReturnDateTime(dateKey, startHour, rentalType, durationCount, startMinute);
-          previewEl.textContent = `เริ่ม ${ret.startIso.replace('T', ' ').slice(0, 16)} → คืน ${ret.endIso.replace('T', ' ').slice(0, 16)}`;
+          if (startPreviewEl) {
+            startPreviewEl.textContent = `${ret.startIso.slice(0, 10)} · ${ret.startIso.slice(11, 16)} น.`;
+          }
+          if (endPreviewEl) {
+            endPreviewEl.textContent = `${ret.endIso.slice(0, 10)} · ${ret.endIso.slice(11, 16)} น.`;
+          }
         }
       };
 
@@ -3946,6 +3964,10 @@ export class AdminController {
           showToast('ไม่พบรุ่นกล้องที่เลือก', 'error');
           return;
         }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.dateKey)) {
+          showToast('กรุณาเลือกวันที่เริ่มเช่าให้ถูกต้อง', 'error');
+          return;
+        }
         const ret = computeReturnDateTime(
           draft.dateKey,
           draft.startHour,
@@ -3966,9 +3988,9 @@ export class AdminController {
                 : computeCameraRentalPrice(cam, draft.rentalType, draft.durationCount);
             const booking = await createManualBookingAdmin({
               cameraId: cam.id,
-              customerName: draft.customerName || 'ลูกค้าหน้าร้าน / แชท',
-              phone: draft.phone || '0000000000',
-              socialHandle: draft.socialHandle || draft.facebookHandle || '-',
+              customerName: draft.customerName.trim() || 'แอดมินลงคิว (หน้าร้าน / แชท)',
+              phone: draft.phone.trim(),
+              socialHandle: draft.socialHandle.trim() || draft.facebookHandle.trim() || '-',
               rentalType: draft.rentalType,
               dateKey: draft.dateKey,
               startHour: draft.startHour,
@@ -3979,14 +4001,16 @@ export class AdminController {
               rentReflex: qualifiesOver2DaysBonus(draft.rentalType, draft.durationCount),
               status: draft.slotStatus === 'active' ? 'active' : 'confirmed',
               handoffMethod: 'grab',
-              adminNote: draft.adminNote,
+              adminNote: draft.adminNote.trim(),
             });
             this.orders = [booking, ...this.orders];
             await this.onRefreshPublicData?.({ cameras: true, availability: true });
             this.scheduleDateKey = draft.dateKey;
             this.queueEditDraft = null;
             showToast(
-              `ลงคิวคุณ "${booking.customerName}" สำเร็จ! หน้าร้านขึ้นว่า "เต็ม" และห้ามจองซ้ำในช่วงเวลานี้แล้ว`,
+              draft.customerName.trim()
+                ? `ลงคิวคุณ "${booking.customerName}" สำเร็จ! หน้าร้านขึ้นว่า "เต็ม" แล้ว`
+                : `ลงคิวปิดช่วงเวลาสำเร็จ! หน้าร้านขึ้นว่า "เต็ม" แล้ว`,
               'success',
             );
           } else if (draft.order) {
