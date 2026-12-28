@@ -10,7 +10,15 @@ import {
   type VercelApiResponse,
 } from '../_rtdb';
 
-const ALLOWED_STATUSES = new Set(['pending', 'confirmed', 'active', 'returned', 'cancelled']);
+const ALLOWED_STATUSES = new Set([
+  'pending',
+  'pending_review',
+  'confirmed',
+  'approved',
+  'active',
+  'returned',
+  'cancelled',
+]);
 
 function resolveBookingId(req: VercelApiRequest): string {
   const raw = req.query?.id;

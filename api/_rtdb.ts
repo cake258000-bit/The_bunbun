@@ -73,7 +73,7 @@ export function setApiHeaders(req: VercelApiRequest, res: VercelApiResponse): vo
     }
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Admin-Booking-Key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Admin-Booking-Key,X-Admin-Key');
 }
 
 export function sendJson(res: VercelApiResponse, statusCode: number, payload: unknown): void {
@@ -272,7 +272,9 @@ export async function verifyAdminRequest(
   const headerKey =
     typeof req.headers['x-admin-booking-key'] === 'string'
       ? req.headers['x-admin-booking-key'].trim()
-      : '';
+      : typeof req.headers['x-admin-key'] === 'string'
+        ? req.headers['x-admin-key'].trim()
+        : '';
   const authHeader =
     typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ')

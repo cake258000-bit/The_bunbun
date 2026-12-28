@@ -47,7 +47,20 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
             String((a as { createdAt?: unknown }).createdAt || ''),
           ),
         );
-      sendJson(res, 200, { ok: true, orders });
+      const bookings = orders.map((item) => {
+        const rec = item as Record<string, unknown>;
+        return {
+          ...rec,
+          cameraModel: rec.cameraModel ?? rec.cameraName ?? '',
+          socialProfile: rec.socialProfile ?? rec.socialHandle ?? '',
+          duration: rec.duration ?? rec.durationCount ?? 1,
+          deposit: rec.deposit ?? rec.depositAmount ?? 0,
+          idCardImg: rec.idCardImg ?? rec.idCardImage ?? '',
+          selfieImg: rec.selfieImg ?? rec.selfieWithIdImage ?? '',
+          slipImg: rec.slipImg ?? rec.paymentSlipImage ?? '',
+        };
+      });
+      sendJson(res, 200, { ok: true, orders, bookings });
       return;
     } catch (err) {
       sendJson(res, 500, {
@@ -85,16 +98,37 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       : `bk_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
     const slotId = rawSlot && isValidSafeId(rawSlot.id) ? rawSlot.id : `slot_${bookingId}`;
 
-    const cameraId = sanitizeString(rawBooking.cameraId, 128);
-    const cameraName = sanitizeString(rawBooking.cameraName, 100) || cameraId;
+    const isBunnyDraftFormat =
+      typeof rawBooking.cameraModel === 'string' && !rawBooking.cameraId;
+
+    const rawCameraName =
+      sanitizeString(rawBooking.cameraName, 100) ||
+      sanitizeString(rawBooking.cameraModel, 100);
+    const derivedCameraId = rawCameraName
+      ? `cam_${rawCameraName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 64)}`
+      : '';
+    const cameraId =
+      sanitizeString(rawBooking.cameraId, 128) || (isBunnyDraftFormat ? derivedCameraId : '');
+    const cameraName = rawCameraName || cameraId;
     const customerName = sanitizeString(rawBooking.customerName, 100);
     const phone = sanitizeString(rawBooking.phone, 20);
     const guardianPhone = sanitizeString(rawBooking.guardianPhone, 20);
-    const socialHandle = sanitizeString(rawBooking.socialHandle, 120);
-    const facebookHandle = sanitizeString(rawBooking.facebookHandle, 120);
-    const dateKey = sanitizeString(rawBooking.dateKey, 10);
-    const startIso = sanitizeString(rawBooking.startIso, 40);
-    const endIso = sanitizeString(rawBooking.endIso, 40);
+    const socialHandle =
+      sanitizeString(rawBooking.socialHandle, 120) ||
+      sanitizeString(rawBooking.socialProfile, 120);
+    const facebookHandle =
+      sanitizeString(rawBooking.facebookHandle, 120) ||
+      (isBunnyDraftFormat ? socialHandle : '');
+    const pickupSlot = sanitizeString(rawBooking.pickupSlot, 200);
+    const dateKey =
+      sanitizeString(rawBooking.dateKey, 10) ||
+      (isBunnyDraftFormat ? new Date().toISOString().slice(0, 10) : '');
+    const startIso =
+      sanitizeString(rawBooking.startIso, 40) ||
+      (isBunnyDraftFormat ? new Date().toISOString() : '');
+    const endIso =
+      sanitizeString(rawBooking.endIso, 40) ||
+      (isBunnyDraftFormat ? new Date().toISOString() : '');
     const rentalType = rawBooking.rentalType === 'hourly' ? 'hourly' : 'daily';
     const handoffMethod =
       rawBooking.handoffMethod === 'pickup' || rawBooking.handoffMethod === 'shipping'
@@ -105,11 +139,11 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       sendJson(res, 400, { ok: false, error: 'cameraId ไม่ถูกต้อง' });
       return;
     }
-    if (!customerName || phone.length < 8 || guardianPhone.length < 8) {
+    if (!customerName || phone.length < 8 || (!isBunnyDraftFormat && guardianPhone.length < 8)) {
       sendJson(res, 400, { ok: false, error: 'กรุณากรอกชื่อ เบอร์ผู้เช่า และเบอร์ผู้ปกครองให้ครบถ้วน' });
       return;
     }
-    if (!socialHandle || !facebookHandle) {
+    if (!socialHandle || (!isBunnyDraftFormat && !facebookHandle)) {
       sendJson(res, 400, { ok: false, error: 'กรุณากรอกบัญชี IG และ Facebook ให้ครบถ้วน' });
       return;
     }
@@ -117,7 +151,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       sendJson(res, 400, { ok: false, error: 'วันและเวลาเช่าไม่ถูกต้อง' });
       return;
     }
-    if (rawBooking.damageLiabilityAccepted !== true) {
+    if (!isBunnyDraftFormat && rawBooking.damageLiabilityAccepted !== true) {
       sendJson(res, 400, { ok: false, error: 'กรุณายอมรับเงื่อนไขความรับผิดชอบความเสียหายก่อนจอง' });
       return;
     }
@@ -127,9 +161,13 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
     let selfieWithIdImage = '';
     let paymentSlipImage = '';
     try {
-      idCardImage = sanitizeImageDataUrl(rawBooking.idCardImage);
-      selfieWithIdImage = sanitizeImageDataUrl(rawBooking.selfieWithIdImage);
-      paymentSlipImage = sanitizeImageDataUrl(rawBooking.paymentSlipImage);
+      idCardImage = sanitizeImageDataUrl(rawBooking.idCardImage ?? rawBooking.idCardImg);
+      selfieWithIdImage = sanitizeImageDataUrl(
+        rawBooking.selfieWithIdImage ?? rawBooking.selfieImg,
+      );
+      paymentSlipImage = sanitizeImageDataUrl(
+        rawBooking.paymentSlipImage ?? rawBooking.slipImg,
+      );
     } catch (err) {
       sendJson(res, 400, {
         ok: false,
@@ -173,7 +211,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       customerName,
       phone,
       phoneHash: sanitizeString(rawBooking.phoneHash, 64),
-      customerAddress: sanitizeString(rawBooking.customerAddress, 300),
+      customerAddress: sanitizeString(rawBooking.customerAddress, 300) || pickupSlot,
       guardianPhone,
       socialPlatform: 'IG',
       socialHandle,
@@ -181,11 +219,15 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       lineContacted: Boolean(rawBooking.lineContacted),
       cameraId,
       cameraName,
+      cameraModel: cameraName,
+      socialProfile: socialHandle,
+      pickupSlot,
       rentalType,
       dateKey,
       startIso,
       endIso,
-      durationCount: toSafeInt(rawBooking.durationCount, 1, 365, 1),
+      durationCount: toSafeInt(rawBooking.durationCount ?? rawBooking.duration, 1, 365, 1),
+      duration: toSafeInt(rawBooking.duration ?? rawBooking.durationCount, 1, 365, 1),
       extraBatteries: toSafeInt(rawBooking.extraBatteries, 0, 10, 0),
       rentReflex: Boolean(rawBooking.rentReflex),
       reflexFee: toSafeMoney(rawBooking.reflexFee),
@@ -200,10 +242,11 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       damageLiabilityAccepted: true,
       socialVerifiedAccepted: true,
       pdpaConsentAccepted: true,
-      subtotal: toSafeMoney(rawBooking.subtotal),
+      subtotal: toSafeMoney(rawBooking.subtotal ?? rawBooking.totalPrice),
       discountAmount: toSafeMoney(rawBooking.discountAmount),
       totalPrice: toSafeMoney(rawBooking.totalPrice),
-      depositAmount: toSafeMoney(rawBooking.depositAmount),
+      depositAmount: toSafeMoney(rawBooking.depositAmount ?? rawBooking.deposit),
+      deposit: toSafeMoney(rawBooking.deposit ?? rawBooking.depositAmount),
       depositIncludedInTotal: true,
       depositPaid: false,
       depositStatus: 'pending_verify',
@@ -211,8 +254,9 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       selfieWithIdImage,
       kycReused,
       paymentSlipImage,
+      docsTotalKB: Math.round((idCardImage.length + selfieWithIdImage.length + paymentSlipImage.length) / 1024),
       receiptToken,
-      status: 'pending',
+      status: isBunnyDraftFormat ? 'pending_review' : 'pending',
       pointsEarned: toSafeInt(rawBooking.pointsEarned, 0, 100000, 0),
       pointsAwarded: false,
       createdAt: nowIso,
