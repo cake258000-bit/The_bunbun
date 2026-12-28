@@ -7,6 +7,7 @@ import {
 } from '../firebase/config';
 import { reauthenticateWithPopup, signInWithPopup, signOut } from 'firebase/auth';
 import {
+  acceptAndDeleteBookingAdmin,
   adjustMemberPointsAdmin,
   adjustMemberStampsAdmin,
   clearAllCameraImagesAdmin,
@@ -152,6 +153,7 @@ export class AdminController {
   private togglingCamIds = new Set<string>();
   private realPhotoBusyCamIds = new Set<string>();
   private unitPhotoBusyOrderIds = new Set<string>();
+  private acceptDeleteBusyOrderIds = new Set<string>();
   private deletingCamIds = new Set<string>();
   private uploadedQrImage: string | null = null;
   private uploadedReflexImage: string | null = null;
@@ -1188,6 +1190,15 @@ export class AdminController {
                                           กดจบงาน · คืนมัดจำ &amp; ลบคิว
                                         </button>`
                                   }
+                                  <button
+                                    type="button"
+                                    data-accept-delete-order="${escapeHtml(o.id)}"
+                                    ${this.acceptDeleteBusyOrderIds.has(o.id) ? 'disabled' : ''}
+                                    class="rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25 whitespace-nowrap disabled:opacity-50"
+                                    title="อนุมัติรับคิว (PATCH) แล้วลบออกจากรายการ (DELETE) ผ่าน /api/bookings/[id]"
+                                  >
+                                    ${this.acceptDeleteBusyOrderIds.has(o.id) ? 'กำลังรับคิว & ลบ...' : 'รับคิว &amp; ลบออก'}
+                                  </button>
                                   <button type="button" data-copy-return-time="${escapeHtml(o.id)}" class="rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 whitespace-nowrap">
                                     คัดลอกเวลาคืน
                                   </button>
@@ -1364,6 +1375,15 @@ export class AdminController {
                                 กดจบงาน &amp; ลบคิว
                               </button>`
                         }
+                        <button
+                          type="button"
+                          data-accept-delete-order="${escapeHtml(o.id)}"
+                          ${this.acceptDeleteBusyOrderIds.has(o.id) ? 'disabled' : ''}
+                          class="rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2.5 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 whitespace-nowrap disabled:opacity-50"
+                          title="อนุมัติรับคิว (PATCH) แล้วลบออกจากรายการ (DELETE) ผ่าน /api/bookings/[id]"
+                        >
+                          ${this.acceptDeleteBusyOrderIds.has(o.id) ? 'กำลังดำเนินการ...' : 'รับคิว &amp; ลบออก'}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -2860,6 +2880,14 @@ export class AdminController {
               <button type="button" id="inspect-finish-job-btn" class="rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-emerald-300">
                 ตรวจกล้องครบ · กดจบงาน (คืนมัดจำ &amp; ลบคิว)
               </button>
+              <button
+                type="button"
+                data-accept-delete-order="${escapeHtml(o.id)}"
+                ${this.acceptDeleteBusyOrderIds.has(o.id) ? 'disabled' : ''}
+                class="rounded-xl border border-cyan-400/50 bg-cyan-500/20 px-4 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50"
+              >
+                ${this.acceptDeleteBusyOrderIds.has(o.id) ? 'กำลังรับคิว & ลบ...' : 'รับคิว &amp; ลบออก'}
+              </button>
               <button type="button" data-set-order-status="cancelled" class="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20">
                 ยกเลิกคิว
               </button>
@@ -4118,6 +4146,32 @@ export class AdminController {
         if (!order) return;
         this.pendingRefundDeleteOrder = order;
         this.onStateChange();
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-accept-delete-order]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.acceptDeleteOrder;
+        if (!id || this.acceptDeleteBusyOrderIds.has(id)) return;
+        const order = this.orders.find((o) => o.id === id);
+        const displayName = order?.customerName || id;
+        this.acceptDeleteBusyOrderIds.add(id);
+        this.onStateChange();
+        try {
+          await acceptAndDeleteBookingAdmin(id);
+          this.orders = this.orders.filter((item) => item.id !== id);
+          this.knownPendingIds.delete(id);
+          if (this.inspectedOrder?.id === id) {
+            this.inspectedOrder = null;
+          }
+          await this.onRefreshPublicData?.({ cameras: true, availability: true });
+          showToast(`รับคิวคุณ ${displayName} และลบออกจากรายการแล้ว`, 'success');
+        } catch (err) {
+          showToast(formatFriendlyError(err, 'รับคิว & ลบออกไม่สำเร็จ กรุณาลองใหม่'), 'error');
+        } finally {
+          this.acceptDeleteBusyOrderIds.delete(id);
+          this.onStateChange();
+        }
       });
     });
 

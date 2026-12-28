@@ -4085,6 +4085,50 @@ export async function updateBookingStatusAdmin(
   writeCamerasDb(cameras);
 }
 
+export async function acceptAndDeleteBookingAdmin(orderId: string): Promise<void> {
+  assertAdminUnlocked();
+  const authHeaders = await getAdminAuthHeaders();
+  const encodedId = encodeURIComponent(orderId);
+
+  const patchRes = await fetchJsonApi<{ ok?: boolean }>(
+    `/api/bookings/${encodedId}`,
+    {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'status',
+        status: 'confirmed',
+        adminNote: 'รับคิวและลบออกจากรายการแล้ว',
+      }),
+    },
+    12000,
+  );
+  if (!patchRes.ok) {
+    if (!patchRes.unavailable) {
+      throw new Error(`รับคิวผ่าน /api/bookings/${orderId} ไม่สำเร็จ (${patchRes.reason})`);
+    }
+    // Safe fallback when /api/bookings backend is not deployed yet
+    await updateBookingStatusAdmin(orderId, 'confirmed', 'รับคิวและลบออกจากรายการแล้ว');
+    await completeInspectionRefundAndDeleteAdmin(orderId);
+    return;
+  }
+
+  const delRes = await fetchJsonApi<{ ok?: boolean }>(
+    `/api/bookings/${encodedId}`,
+    {
+      method: 'DELETE',
+      headers: authHeaders,
+    },
+    12000,
+  );
+  if (!delRes.ok) {
+    throw new Error(`รับคิวสำเร็จแล้ว แต่ลบผ่าน DELETE /api/bookings/${orderId} ไม่สำเร็จ (${delRes.reason})`);
+  }
+
+  activeReceiptTokens.delete(orderId);
+  activeReceiptPhoneHashes.delete(orderId);
+}
+
 export async function completeInspectionRefundAndDeleteAdmin(orderId: string): Promise<void> {
   assertAdminUnlocked();
   const authHeaders = await getAdminAuthHeaders();

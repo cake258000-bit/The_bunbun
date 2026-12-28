@@ -22,5 +22,5 @@
       "rapier3d": ["./node_modules/@dimforge/rapier3d-simd-compat/rapier"]
     }
   },
-  "include": ["src/**/*.ts", "firebase-applet-config.json"]
+  "include": ["src/**/*.ts", "api/**/*.ts", "firebase-applet-config.json"]
 }
