@@ -1062,10 +1062,15 @@ export function formatFriendlyError(
   // Never leak any email address in customer-visible error toasts
   msg = msg.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email]');
   const lower = msg.toLowerCase();
+  const hasExplicitDetail =
+    msg.includes('code=') ||
+    msg.includes('[write/') ||
+    msg.includes('รายละเอียด:');
   if (
-    lower.includes('missing or insufficient permissions') ||
-    lower.includes('permission-denied') ||
-    lower.includes('permission_denied')
+    !hasExplicitDetail &&
+    (lower.includes('missing or insufficient permissions') ||
+      lower.includes('permission-denied') ||
+      lower.includes('permission_denied'))
   ) {
     if (pathCol === 'condition_submissions') {
       return 'ไม่พบรหัสตั๋วนี้ในระบบ กรุณากรอกรหัสตั๋วให้ถูกต้อง (เช่น BK_...) แล้วลองใหม่อีกครั้งนะคะ';

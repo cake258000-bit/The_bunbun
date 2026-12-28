@@ -16,6 +16,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
+  activeFirebaseInfo,
   ADMIN_OWNER_EMAIL,
   auth,
   db,
@@ -1831,32 +1832,38 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
         'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ',
       );
     } catch (err) {
-      const rawMsg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const errMsg = (err instanceof Error ? err.message : String(err || '')).trim();
+      const rawMsg = `${errCode} ${errMsg}`.toLowerCase();
+      const detailSuffix = `รายละเอียด: code=${errCode || 'unknown'} | message=${errMsg || '-'} | db=${activeFirebaseInfo.firestoreDatabaseId}`;
       if (rawMsg.includes('การเชื่อมต่ออินเทอร์เน็ตช้า')) {
-        throw err;
+        throw new Error(`${errMsg} (${detailSuffix})`);
       }
       if (rawMsg.includes('resource-exhausted') || rawMsg.includes('quota')) {
-        throw new Error('ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ');
+        throw new Error(`ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ (${detailSuffix})`);
       }
       if (rawMsg.includes('exceeds the maximum allowed size') || rawMsg.includes('too large') || rawMsg.includes('invalid-argument')) {
-        throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+        throw new Error(`ขนาดไฟล์รูปภาพหรือข้อมูลคำสั่งจองไม่ถูกต้อง/ใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ (${detailSuffix})`);
       }
       if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
         let bookingCommitted = false;
         try {
           const freshCam = await getDoc(doc(db, 'cameras', cam.id));
           if (!freshCam.exists()) {
-            throw new Error('รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ');
+            throw new Error(`รุ่นกล้องนี้อาจถูกลบหรือปิดให้บริการแล้ว กรุณารีเฟรชหน้าเว็บเพื่อเลือกรุ่นอื่นนะคะ (${detailSuffix})`);
           }
           const freshCamData = freshCam.data() as Partial<CameraItem>;
           if (freshCamData.isActive !== true) {
-            throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ`);
+            throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ (${detailSuffix})`);
           }
           if (safePointsRedeemed > 0 || canUseFreeSixth || kycReusedFlag) {
             const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
             const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
             if (kycReusedFlag && (!lpData || lpData.kycVerified !== true)) {
-              throw new Error('ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ');
+              throw new Error(`ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ (${detailSuffix})`);
             }
             if (
               (safePointsRedeemed > 0 || canUseFreeSixth) &&
@@ -1864,20 +1871,21 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
                 (lpData.points ?? 0) < safePointsRedeemed ||
                 (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired))
             ) {
-              throw new Error('แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ');
+              throw new Error(`แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ (${detailSuffix})`);
             }
           }
           if (safeCustomerName.length < 1 || cleanPhone.length < 8 || cleanGuardian.length < 8 || safeSocialHandle.length < 1 || safeFacebookHandle.length < 1) {
-            throw new Error('ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ');
+            throw new Error(`ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ (${detailSuffix})`);
           }
           const totalDocChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
-          if (totalDocChars > 820000) {
-            throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+          if (totalDocChars > 750000) {
+            throw new Error(`ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ (${detailSuffix})`);
           }
 
           // Fallback path: write booking first, then slot sequentially so rules can evaluate exists() instead of existsAfter()
           let stageFailed: 'bookings' | 'availability' | null = null;
           let stageErrCode = '';
+          let stageErrMsg = '';
           try {
             await withTimeout(
               setDoc(doc(db, 'bookings', bookingId), firestoreBookingDoc),
@@ -1892,7 +1900,8 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
                 ? String((bkErr as { code?: unknown }).code || '')
                 : bkErr instanceof Error
                   ? bkErr.name
-                  : '';
+                  : 'unknown';
+            stageErrMsg = (bkErr instanceof Error ? bkErr.message : String(bkErr || '')).trim();
           }
 
           if (bookingCommitted) {
@@ -1919,6 +1928,10 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
             console.error('Booking permission-denied diag:', {
               stageFailed,
               stageErrCode,
+              stageErrMsg,
+              errCode,
+              errMsg,
+              dbId: activeFirebaseInfo.firestoreDatabaseId,
               authFlag,
               bookingId,
               cameraId: cam.id,
@@ -1945,34 +1958,24 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
               totalDocChars,
             });
             const kb = (n: number) => `${Math.round(n / 1024)}K`;
-            const diagCode = `${cam.id}|${input.dateKey}|${firestoreBookingDoc.durationCount}${input.rentalType[0]}|${input.handoffMethod}|kyc=${kycReusedFlag ? 1 : 0}|pts=${safePointsRedeemed}|auth=${authFlag}|code=${stageErrCode || 'pd'}|img=${kb(cleanIdCard.length)}/${kb(cleanSelfie.length)}/${kb(cleanSlip.length)}|p=${cleanPhone.length}/${cleanGuardian.length}|n=${safeCustomerName.length}/${safeSocialHandle.length}/${safeFacebookHandle.length}/${addrLen}|t=${firestoreBookingDoc.totalPrice}`;
+            const diagCode = `${cam.id}|${input.dateKey}|${firestoreBookingDoc.durationCount}${input.rentalType[0]}|${input.handoffMethod}|kyc=${kycReusedFlag ? 1 : 0}|pts=${safePointsRedeemed}|auth=${authFlag}|db=${activeFirebaseInfo.firestoreDatabaseId}|code=${stageErrCode || errCode || 'pd'}|img=${kb(cleanIdCard.length)}/${kb(cleanSelfie.length)}/${kb(cleanSlip.length)}|p=${cleanPhone.length}/${cleanGuardian.length}|n=${safeCustomerName.length}/${safeSocialHandle.length}/${safeFacebookHandle.length}/${addrLen}|t=${firestoreBookingDoc.totalPrice}`;
             throw new Error(
-              `ไม่สามารถบันทึกคิวลงระบบได้ชั่วคราว [write/${stageFailed}: ${diagCode}] — กรุณากดปุ่มคัดลอกส่งเข้า LINE ร้านด้านล่าง หรือแคปหน้าจอนี้ส่งให้ร้านช่วยลงคิวให้ทันทีค่ะ`,
+              `ไม่สามารถบันทึกคิวลงระบบได้ [write/${stageFailed}: ${diagCode}] — รายละเอียด: code=${stageErrCode || errCode || 'permission-denied'} | message=${stageErrMsg || errMsg || 'Missing or insufficient permissions'}`,
             );
           }
         } catch (diagErr) {
-          if (diagErr instanceof Error && !diagErr.message.startsWith('{') && !diagErr.message.toLowerCase().includes('permission')) {
-            throw diagErr;
-          }
-          if (diagErr instanceof Error && diagErr.message.startsWith('ไม่สามารถบันทึกคิวลงระบบได้ชั่วคราว')) {
+          if (diagErr instanceof Error && !diagErr.message.startsWith('{')) {
             throw diagErr;
           }
         }
         if (!bookingCommitted) {
-          handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
+          throw new Error(`ไม่สามารถบันทึกคิวลงระบบได้ (${detailSuffix})`);
         }
       } else {
-        const errCode =
-          typeof err === 'object' && err !== null && 'code' in err
-            ? String((err as { code?: unknown }).code || '')
-            : '';
         if (errCode === 'unavailable' || errCode === 'deadline-exceeded') {
-          throw new Error(`ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว (${errCode}) กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดยืนยันใหม่ค่ะ`);
+          throw new Error(`ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดยืนยันใหม่ค่ะ (${detailSuffix})`);
         }
-        if (errCode) {
-          throw new Error(`บันทึกการจองไม่สำเร็จ (${errCode}): ${err instanceof Error ? err.message : String(err)}`);
-        }
-        handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
+        throw new Error(`บันทึกการจองไม่สำเร็จ (${detailSuffix})`);
       }
     }
 
