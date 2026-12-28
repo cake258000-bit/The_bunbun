@@ -2619,7 +2619,7 @@ export class AdminController {
                 ? 'ไม่พบรูปบัตรในคลัง (อาจถูกลบตามคำขอ PDPA)'
                 : o.isManualOfflineBooking
                   ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)'
-                  : 'ลูกค้าส่งรูปทาง LINE ร้าน (ไม่เก็บบนเว็บ)';
+                  : 'ยังไม่ได้แนบรูปผ่านเว็บ';
             return `
               <div class="space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2671,7 +2671,7 @@ export class AdminController {
                         ? `<button data-zoom-img="${escapeHtml(o.paymentSlipImage)}" data-zoom-title="สลิปโอนเงิน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
                             <img src="${escapeHtml(o.paymentSlipImage)}" alt="Payment Slip" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
                           </button>`
-                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">${o.isManualOfflineBooking ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)' : 'ลูกค้าส่งสลิปทาง LINE ร้าน (ไม่เก็บบนเว็บ)'}</div>`
+                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">${o.isManualOfflineBooking ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)' : 'ยังไม่ได้แนบสลิปผ่านเว็บ'}</div>`
                     }
                   </div>
                 </div>

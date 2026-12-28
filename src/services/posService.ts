@@ -816,7 +816,7 @@ export async function compressImageToDataUrl(
         return out;
       }
       if (attempt === 5) {
-        const safeCap = maxDataUrlLen <= 100000 ? 240000 : BLUEPRINT_LIMITS.imageDataMax;
+        const safeCap = maxDataUrlLen <= 100000 ? 200000 : BLUEPRINT_LIMITS.imageDataMax;
         if (out.length <= safeCap) {
           return out;
         }
@@ -1524,7 +1524,19 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
   if (!input.damageLiabilityAccepted || !input.rulesAccepted || !input.pdpaConsentAccepted || !input.socialVerifiedAccepted) {
     throw new Error('กรุณายอมรับเงื่อนไขการเช่า ความรับผิดชอบความเสียหาย และนโยบาย PDPA ให้ครบถ้วน');
   }
-  // Photos (ID card, selfie with ID, payment slip) are sent via LINE — never required or stored on the web.
+  const hasValidSlip = Boolean(input.paymentSlipImage && input.paymentSlipImage.length >= 20);
+  const hasValidIdPair = Boolean(
+    input.idCardImage &&
+      input.idCardImage.length >= 20 &&
+      input.selfieWithIdImage &&
+      input.selfieWithIdImage.length >= 20,
+  );
+  if (!hasValidSlip) {
+    throw new Error('กรุณาแนบสลิปโอนเงินให้ครบถ้วนก่อนกดยืนยันคิวค่ะ');
+  }
+  if (!input.reuseSavedKyc && !hasValidIdPair) {
+    throw new Error('กรุณาแนบรูปบัตรประชาชนและรูปเซลฟี่คู่บัตรให้ครบถ้วนค่ะ');
+  }
 
   const safeRawDuration = Number.isFinite(Number(input.durationCount)) ? Number(input.durationCount) : 1;
   const safeRawBat = Number.isFinite(Number(input.extraBatteries)) ? Number(input.extraBatteries) : 0;
@@ -1692,11 +1704,30 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     const depositAmount = Math.max(0, Number(cam.depositAmount ?? settings.bookingDepositAmount ?? 100) || 0);
     const totalPrice = Math.max(0, rentalSubtotal - totalDiscount) + depositAmount;
 
-    // Customer photos are sent directly to the shop's LINE and are never stored on the web.
-    const cleanIdCard = '';
-    const cleanSelfie = '';
-    const cleanSlip = '';
-    const kycReusedFlag = false;
+    const kycReusedFlag = Boolean(canReuseSavedKyc && !hasValidIdPair);
+    if (!kycReusedFlag && !hasValidIdPair) {
+      throw new Error('ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ');
+    }
+    const rawIdCard = kycReusedFlag ? '' : String(input.idCardImage || '').trim();
+    const rawSelfie = kycReusedFlag ? '' : String(input.selfieWithIdImage || '').trim();
+    const rawSlip = String(input.paymentSlipImage || '').trim();
+    const perFieldMax = Math.min(340000, BLUEPRINT_LIMITS.imageDataMax);
+    if (rawIdCard.length > perFieldMax) {
+      throw new Error('รูปบัตรประชาชนมีขนาดใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปบัตรแล้วแนบใหม่ค่ะ');
+    }
+    if (rawSelfie.length > perFieldMax) {
+      throw new Error('รูปเซลฟี่คู่บัตรมีขนาดใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปแล้วแนบใหม่ค่ะ');
+    }
+    if (rawSlip.length > perFieldMax) {
+      throw new Error('รูปสลิปโอนเงินมีขนาดใหญ่เกินกำหนด กรุณาแคปหน้าจอสลิปแล้วแนบใหม่ค่ะ');
+    }
+    const cleanIdCard = rawIdCard;
+    const cleanSelfie = rawSelfie;
+    const cleanSlip = rawSlip;
+    const totalCharsPreCheck = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
+    if (totalCharsPreCheck > 750000) {
+      throw new Error('ขนาดไฟล์รูปภาพทั้ง 3 ใบรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+    }
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const slotId = `slot_${bookingId}`;
@@ -1808,7 +1839,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
         throw new Error('ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ');
       }
       if (rawMsg.includes('exceeds the maximum allowed size') || rawMsg.includes('too large') || rawMsg.includes('invalid-argument')) {
-        throw new Error('ข้อมูลคำสั่งจองบางช่องไม่ถูกต้องหรือยาวเกินกำหนด กรุณาตรวจสอบข้อความที่กรอกแล้วกดยืนยันใหม่อีกครั้งค่ะ');
+        throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
       }
       if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
         let bookingCommitted = false;
@@ -1821,13 +1852,17 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
           if (freshCamData.isActive !== true) {
             throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ`);
           }
-          if (safePointsRedeemed > 0 || canUseFreeSixth) {
+          if (safePointsRedeemed > 0 || canUseFreeSixth || kycReusedFlag) {
             const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
             const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
+            if (kycReusedFlag && (!lpData || lpData.kycVerified !== true)) {
+              throw new Error('ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ');
+            }
             if (
-              !lpData ||
-              (lpData.points ?? 0) < safePointsRedeemed ||
-              (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired)
+              (safePointsRedeemed > 0 || canUseFreeSixth) &&
+              (!lpData ||
+                (lpData.points ?? 0) < safePointsRedeemed ||
+                (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired))
             ) {
               throw new Error('แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ');
             }
@@ -1836,6 +1871,9 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
             throw new Error('ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ');
           }
           const totalDocChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
+          if (totalDocChars > 820000) {
+            throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
+          }
 
           // Fallback path: write booking first, then slot sequentially so rules can evaluate exists() instead of existsAfter()
           let stageFailed: 'bookings' | 'availability' | null = null;
@@ -1924,6 +1962,16 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
           handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
         }
       } else {
+        const errCode =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code || '')
+            : '';
+        if (errCode === 'unavailable' || errCode === 'deadline-exceeded') {
+          throw new Error(`ไม่สามารถเชื่อมต่อฐานข้อมูลได้ชั่วคราว (${errCode}) กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดยืนยันใหม่ค่ะ`);
+        }
+        if (errCode) {
+          throw new Error(`บันทึกการจองไม่สำเร็จ (${errCode}): ${err instanceof Error ? err.message : String(err)}`);
+        }
         handleFirestoreError(err, OperationType.WRITE, `bookings/${bookingId}`);
       }
     }
@@ -2061,10 +2109,10 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
     depositIncludedInTotal: true,
     depositPaid: false,
     depositStatus: 'pending_verify',
-    idCardImage: '',
-    selfieWithIdImage: '',
-    kycReused: false,
-    paymentSlipImage: '',
+    idCardImage: input.reuseSavedKyc && !hasValidIdPair ? '' : clampStr(input.idCardImage || '', BLUEPRINT_LIMITS.imageDataMax),
+    selfieWithIdImage: input.reuseSavedKyc && !hasValidIdPair ? '' : clampStr(input.selfieWithIdImage || '', BLUEPRINT_LIMITS.imageDataMax),
+    kycReused: Boolean(input.reuseSavedKyc && !hasValidIdPair),
+    paymentSlipImage: clampStr(input.paymentSlipImage || '', BLUEPRINT_LIMITS.imageDataMax),
     status: 'pending',
     pointsEarned,
     pointsAwarded: false,

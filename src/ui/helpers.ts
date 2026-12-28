@@ -964,10 +964,7 @@ export function buildLineTicketMessage(
     `━━━━━━━━━━━━`,
     `ยอดโอนรวม (รวมมัดจำ ฿${booking.depositAmount}): ${formatTHB(booking.totalPrice)}`,
     ``,
-    `📎 รูปที่ส่งเพิ่มเติมในแชตนี้ (3 ใบ):`,
-    `1. รูปบัตรประชาชน (เห็นชื่อ-รูปชัดเจน)`,
-    `2. รูปเซลฟี่คู่บัตรประชาชน`,
-    `3. สลิปโอนเงิน (${formatTHB(booking.totalPrice)})`,
+    `📎 เอกสาร: แนบบัตรประชาชน / รูปคู่บัตร / สลิปโอนเงินในระบบเรียบร้อยแล้ว`,
   ];
   return lines.filter((line) => line !== undefined && (line === '' || line.trim().length > 0)).join('\n');
 }
@@ -1088,6 +1085,7 @@ export function formatFriendlyError(
 export function showToast(
   message: string,
   variant: 'pink' | 'success' | 'error' | 'warning' = 'pink',
+  durationMs = 4800,
 ): void {
   const displayMessage =
     variant === 'error' || (message.startsWith('{') && message.includes('"error"'))
@@ -1121,5 +1119,5 @@ export function showToast(
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(6px)';
     setTimeout(() => toast.remove(), 220);
-  }, 4800);
+  }, Math.max(2000, durationMs));
 }
