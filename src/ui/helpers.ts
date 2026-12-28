@@ -945,24 +945,31 @@ export function buildLineTicketMessage(
   const lines = [
     `[ตั๋วจองกล้อง ${settings.shopName}]`,
     `รหัสตั๋ว: #${booking.id.toUpperCase()}`,
+    `━━━━━━━━━━━━`,
     `รุ่นกล้อง: ${booking.cameraName}`,
     `แพ็กเกจ: ${booking.durationCount} ${booking.rentalType === 'hourly' ? 'ชั่วโมง' : 'วัน'}${booking.extraBatteries > 0 ? ` + แบตเสริม ${booking.extraBatteries} ก้อน` : ''}${booking.rentReflex ? ` + เช่า Reflex${(booking.reflexFee ?? 0) === 0 ? ' ฟรี (คืนพร้อมกล้อง)' : ''}` : ''}${booking.freeKeychainGift ? ' + แถมพวงกุญแจสุ่มฟรี' : ''}`,
-    `รับกล้อง: ${booking.startIso.replace('T', ' ')} น.`,
-    `คืนกล้อง: ${booking.endIso.replace('T', ' ')} น.`,
+    `รับกล้อง: ${booking.startIso.replace('T', ' ').slice(0, 16)} น.`,
+    `กำหนดคืน: ${booking.endIso.replace('T', ' ').slice(0, 16)} น.`,
+    `วิธีรับ-ส่ง: ${getHandoffLabel(booking.handoffMethod)}`,
     shippingTransit
       ? `ไทม์ไลน์ส่งต่างจังหวัด (+${formatTHB(booking.shippingFee ?? 85)}): ร้านส่งให้ ${shippingTransit.shipOutDateKey} (ถึงลูกค้า ${shippingTransit.receiveDateKey}) · ส่งคืน ${shippingTransit.returnShipDateKey} (ของถึงร้าน ${shippingTransit.storeArriveDateKey})`
       : '',
-    shippingTransit ? `⚠️ เงื่อนไขส่งคืนต่างจังหวัด: ${PROVINCIAL_RETURN_CUTOFF_RULE}` : '',
+    shippingTransit ? `⚠️ เงื่อนไขส่งคืน: ${PROVINCIAL_RETURN_CUTOFF_RULE}` : '',
+    `━━━━━━━━━━━━`,
     `ชื่อผู้เช่า: ${booking.customerName}`,
     `เบอร์โทร: ${booking.phone}`,
     booking.guardianPhone ? `เบอร์ผู้ปกครอง: ${booking.guardianPhone}` : '',
     `IG: ${booking.socialHandle}`,
     booking.facebookHandle ? `Facebook: ${booking.facebookHandle}` : '',
-    `วิธีรับ-ส่ง: ${getHandoffLabel(booking.handoffMethod)}`,
-    `ยอดชำระรวม (รวมมัดจำ ฿${booking.depositAmount}): ${formatTHB(booking.totalPrice)}`,
-    'กำลังส่งรูปบัตรประชาชน + รูปคู่บัตร + สลิปโอนเงิน ทางแชต LINE นี้ค่ะ/ครับ',
+    `━━━━━━━━━━━━`,
+    `ยอดโอนรวม (รวมมัดจำ ฿${booking.depositAmount}): ${formatTHB(booking.totalPrice)}`,
+    ``,
+    `📎 รูปที่ส่งเพิ่มเติมในแชตนี้ (3 ใบ):`,
+    `1. รูปบัตรประชาชน (เห็นชื่อ-รูปชัดเจน)`,
+    `2. รูปเซลฟี่คู่บัตรประชาชน`,
+    `3. สลิปโอนเงิน (${formatTHB(booking.totalPrice)})`,
   ];
-  return lines.filter(Boolean).join('\n');
+  return lines.filter((line) => line !== undefined && (line === '' || line.trim().length > 0)).join('\n');
 }
 
 export function buildLineTicketUrl(

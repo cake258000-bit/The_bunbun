@@ -253,10 +253,17 @@ service cloud.firestore {
             && 'guardianPhone' in request.resource.data && request.resource.data.guardianPhone is string && request.resource.data.guardianPhone.size() >= 8
             && 'facebookHandle' in request.resource.data && request.resource.data.facebookHandle is string && request.resource.data.facebookHandle.size() >= 1
             && 'damageLiabilityAccepted' in request.resource.data && request.resource.data.damageLiabilityAccepted == true
-            && request.resource.data.idCardImage == ''
-            && request.resource.data.selfieWithIdImage == ''
-            && request.resource.data.paymentSlipImage == ''
-            && (!('kycReused' in request.resource.data) || request.resource.data.kycReused == false)
+            && (
+              !('kycReused' in request.resource.data)
+              || request.resource.data.kycReused == false
+              || (
+                'phoneHash' in request.resource.data
+                && isValidPhoneHash(request.resource.data.phoneHash)
+                && exists(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash))
+                && 'kycVerified' in get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data
+                && get(/databases/$(database)/documents/loyalty_passes/$(request.resource.data.phoneHash)).data.kycVerified == true
+              )
+            )
             && !('trackingNumber' in request.resource.data) && !('grabTrackingUrl' in request.resource.data)
             && (!('depositPaid' in request.resource.data) || request.resource.data.depositPaid == false)
             && (!('depositStatus' in request.resource.data) || request.resource.data.depositStatus == 'pending_verify')

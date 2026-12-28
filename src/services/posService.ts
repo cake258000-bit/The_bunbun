@@ -1808,7 +1808,7 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
         throw new Error('ระบบคิวมีการใช้งานเต็มโควตาชั่วคราว กรุณาทัก LINE ร้านเพื่อจองคิวให้ทันทีค่ะ');
       }
       if (rawMsg.includes('exceeds the maximum allowed size') || rawMsg.includes('too large') || rawMsg.includes('invalid-argument')) {
-        throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปทั้ง 3 ใบแล้วแนบใหม่อีกครั้งค่ะ');
+        throw new Error('ข้อมูลคำสั่งจองบางช่องไม่ถูกต้องหรือยาวเกินกำหนด กรุณาตรวจสอบข้อความที่กรอกแล้วกดยืนยันใหม่อีกครั้งค่ะ');
       }
       if (rawMsg.includes('permission-denied') || rawMsg.includes('permission_denied') || rawMsg.includes('missing or insufficient permissions')) {
         let bookingCommitted = false;
@@ -1821,15 +1821,13 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
           if (freshCamData.isActive !== true) {
             throw new Error(`กล้อง ${safeCamName} ถูกปิดรับคิวชั่วคราวระหว่างทำรายการ กรุณาเลือกรุ่นอื่นนะคะ`);
           }
-          if (safePointsRedeemed > 0 || canUseFreeSixth || kycReusedFlag) {
+          if (safePointsRedeemed > 0 || canUseFreeSixth) {
             const freshLp = await getDoc(doc(db, 'loyalty_passes', phoneHash));
             const lpData = freshLp.exists() ? (freshLp.data() as Partial<LoyaltyPass>) : null;
-            if (kycReusedFlag && (!lpData || lpData.kycVerified !== true)) {
-              throw new Error('ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ');
-            }
             if (
-              (safePointsRedeemed > 0 || canUseFreeSixth) &&
-              (!lpData || (lpData.points ?? 0) < safePointsRedeemed || (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired))
+              !lpData ||
+              (lpData.points ?? 0) < safePointsRedeemed ||
+              (canUseFreeSixth && (lpData.stamps ?? 0) < stampsRequired)
             ) {
               throw new Error('แต้มสะสมหรือแสตมป์มีการเปลี่ยนแปลง กรุณากดเช็กเบอร์สมาชิกใหม่อีกครั้งนะคะ');
             }
@@ -1838,9 +1836,6 @@ export async function createBookingOrder(input: CreateBookingInput): Promise<Cus
             throw new Error('ข้อมูลผู้เช่าไม่ครบถ้วน กรุณาตรวจสอบชื่อ เบอร์โทร เบอร์ผู้ปกครอง IG และ Facebook อีกครั้งค่ะ');
           }
           const totalDocChars = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
-          if (totalDocChars > 820000) {
-            throw new Error('ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด กรุณาแคปหน้าจอรูปภาพแล้วแนบใหม่อีกครั้งค่ะ');
-          }
 
           // Fallback path: write booking first, then slot sequentially so rules can evaluate exists() instead of existsAfter()
           let stageFailed: 'bookings' | 'availability' | null = null;
