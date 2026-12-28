@@ -3,15 +3,12 @@ import {
   BookingApiFallbackError,
   BookingDiagnosticError,
   compressConditionPhotoWithTimestamp,
-  compressImageToDataUrl,
   createBookingOrder,
   DEFAULT_REFLEX_IMAGE_URL,
   DEFAULT_RULES_LIST,
   DEFAULT_STORE_GROUP_CAMERA_IMAGE,
   DEFAULT_STORE_SETTINGS,
   fetchBookingUnitPhotosPublic,
-  formatBytesSummary,
-  getBookingImageSizesSummary,
   lookupLoyaltyPublicByPhone,
   normalizeThaiPhone,
   PICKUP_MAP_IMAGE_PATH,
@@ -131,11 +128,7 @@ export class CustomerController {
   private damageLiabilityAccepted = false;
   private rulesAccepted = false;
   private pdpaConsentAccepted = false;
-  private idCardImage = '';
-  private selfieWithIdImage = '';
-  private paymentSlipImage = '';
   private isSubmitting = false;
-  private isUploadingDocCount = 0;
   private step2SubmitError = '';
   private step2SubmitDiag: {
     step: string;
@@ -189,7 +182,6 @@ export class CustomerController {
   shouldDeferBackgroundRender(): boolean {
     return (
       this.isSubmitting ||
-      this.isUploadingDocCount > 0 ||
       this.isFormStep() ||
       this.handoffModalOpen
     );
@@ -212,13 +204,7 @@ export class CustomerController {
   }
 
   private isReusingSavedKyc(): boolean {
-    const cleanPhone = normalizeThaiPhone(this.phone);
-    return (
-      this.phoneKycVerified &&
-      !this.overrideSavedKyc &&
-      cleanPhone.length >= 8 &&
-      cleanPhone === this.lastKycLookupPhone
-    );
+    return false;
   }
 
   private scheduleAutoKycCheck(rawPhone: string): void {
@@ -1620,46 +1606,33 @@ export class CustomerController {
               </div>
             </div>
 
-            <!-- ③ Document & Slip Uploads -->
-            <div id="doc-uploads-section" class="rounded-2xl border border-[#EBCBD6] bg-white p-4 space-y-3">
+            <!-- ③ Evidence Photos via LINE @960njzha Only (Privacy Protection) -->
+            <div id="doc-uploads-section" class="rounded-2xl border-2 border-[#06C755]/60 bg-emerald-50/80 p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="flex items-center gap-2 font-display text-sm font-semibold text-[#23191E]">
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#B9375E] text-[11px] font-bold text-white">3</span>
-                  แนบรูปเอกสาร &amp; สลิปโอนเงิน
+                <p class="flex items-center gap-2 font-display text-sm font-semibold text-emerald-950">
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#06C755] text-[11px] font-bold text-white">3</span>
+                  การส่งรูปหลักฐานยืนยันตัวตน &amp; สลิป
                 </p>
-                <span class="text-[11px] text-[#6E5660]">ระบบย่อรูปให้อัตโนมัติ</span>
+                <span class="text-[11px] font-semibold text-[#059440]">ไม่เก็บ/ไม่แสดงรูปบนหน้าเว็บ</span>
               </div>
-              ${
-                this.isReusingSavedKyc()
-                  ? `<div class="rounded-xl border border-emerald-300 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p class="font-semibold">✓ พบประวัติบัตรประชาชนที่ร้านยืนยันไว้แล้ว</p>
-                        <p class="text-[11px] text-emerald-800 mt-0.5">ไม่ต้องแนบรูปบัตรใหม่ แนบแค่สลิปโอนเงินได้เลยค่ะ</p>
-                      </div>
-                      <button type="button" data-override-kyc="1" class="rounded-full border border-emerald-400 bg-white px-3 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap">
-                        แนบรูปบัตรใหม่
-                      </button>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      ${this.renderUploadCard('slip', '3. สลิปโอนเงิน *', this.paymentSlipImage, false)}
-                    </div>`
-                  : `${
-                      this.phoneKycVerified && this.overrideSavedKyc
-                        ? `<div class="flex items-center justify-between gap-2 text-[11px] text-[#5A444E] bg-[#FFF8FA] border border-[#EBCBD6] rounded-xl px-3 py-2">
-                            <span>กำลังแนบรูปบัตรใหม่แทนประวัติเดิม</span>
-                            <button type="button" data-reuse-kyc="1" class="font-semibold text-[#059440] underline underline-offset-2">กลับไปใช้บัตรเดิม</button>
-                          </div>`
-                        : ''
-                    }
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      ${this.renderUploadCard('idCard', '1. รูปบัตรประชาชน *', this.idCardImage, false)}
-                      ${this.renderUploadCard('selfie', '2. เซลฟี่คู่บัตร *', this.selfieWithIdImage, false)}
-                      ${this.renderUploadCard('slip', '3. สลิปโอนเงิน *', this.paymentSlipImage, false)}
-                    </div>`
-              }
-              <p class="text-[11px] text-[#6E5660] leading-snug">
-                รูปทั้งหมดจะถูกเก็บไว้อย่างปลอดภัยเพื่อยืนยันตัวตนในการเช่ากล้องเท่านั้น (คาดข้อความ “ใช้เช่ากล้องเท่านั้น” บนรูปบัตรได้ค่ะ)
+              <p class="text-xs font-bold text-emerald-950 leading-relaxed">
+                ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น
               </p>
+              <p class="text-[11px] text-emerald-900/90 leading-relaxed">
+                เพื่อความเป็นส่วนตัวของลูกค้า หน้าเว็บจะบันทึกเฉพาะข้อมูลการจอง (รุ่นกล้อง, ชื่อ, เบอร์, โปรไฟล์ในโซเชียล, รอบรับ/ส่ง, ยอดเช่า, มัดจำ) และไม่รับอัปโหลดหรือแสดงรูปหลักฐานบนหน้าสาธารณะ หลังกดยืนยันจองแล้วสามารถกดปุ่มเปิด LINE @960njzha ที่แนบสรุปคิวไว้ให้ได้เลยค่ะ
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  href="${escapeHtml(this.buildLineFallbackSummary(settings, selectedCam, pricing, 'เตรียมส่งรูปหลักฐานใน LINE', '').lineMessageUrl)}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-open-line-evidence-preview="1"
+                  class="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#06C755] px-4 py-2 text-xs font-semibold text-white hover:bg-[#05b14c] shadow-xs"
+                >
+                  เปิด LINE @960njzha พร้อมสรุปคิว ↗
+                </a>
+                <span class="text-[11px] text-emerald-800">(ส่งรูปหลักฐานได้ในแชทนี้เท่านั้น)</span>
+              </div>
             </div>
 
             <!-- ④ Single Unified Agreement Box -->
@@ -2449,9 +2422,12 @@ export class CustomerController {
               this.currentReceiptTicket
                 ? `<div class="space-y-4">
                     <div class="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-3">
-                      <span>จองสำเร็จเรียบร้อย! รหัสตั๋ว <strong class="font-mono">${escapeHtml(this.currentReceiptTicket.id.toUpperCase())}</strong> · กดเปิดตั๋วเพื่อส่งเข้าแชท LINE ร้านได้ทันที</span>
+                      <span class="leading-relaxed">จองสำเร็จเรียบร้อย! รหัสตั๋ว <strong class="font-mono">${escapeHtml(this.currentReceiptTicket.id.toUpperCase())}</strong> · <strong>ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น</strong></span>
+                      <a href="${escapeHtml(this.currentReceiptTicket.lineTicketUrl)}" target="_blank" rel="noopener noreferrer" data-send-line-ticket="1" class="min-h-[40px] inline-flex items-center rounded-full bg-[#06C755] px-4 py-2 font-semibold text-white hover:bg-[#05b14c] whitespace-nowrap shrink-0">
+                        เปิด LINE @960njzha พร้อมสรุปคิว ↗
+                      </a>
                       <button type="button" data-open-handoff="1" class="min-h-[40px] rounded-full bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0">
-                        เปิดบิลตั๋วคิว &amp; ส่ง LINE
+                        เปิดบิลตั๋วคิว
                       </button>
                     </div>
                     ${this.renderPostBookingRealPhotosCard(this.currentReceiptTicket, cameras, settings)}
@@ -3166,8 +3142,9 @@ export class CustomerController {
                 </div>
               </div>
 
-              <div class="pt-2 border-t border-dashed border-[#EBCBD6] text-[11px] text-[#059440] font-medium">
-                บันทึกคิวและเอกสารเรียบร้อยแล้วค่ะ — กดปุ่มสีเขียวด้านล่างเพื่อส่งข้อความตั๋ว <strong>#</strong>${escapeHtml(ticket.id.toUpperCase())} เข้า LINE ${escapeHtml(settings.lineId)} เพื่อให้ร้านยืนยันคิวได้เลยค่ะ
+              <div class="pt-3 border-t border-dashed border-[#EBCBD6] rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-[11px] text-emerald-950 leading-relaxed space-y-1">
+                <p class="font-bold text-emerald-900">⚠️ ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น</p>
+                <p class="text-[#059440] font-medium">บันทึกข้อมูลการจองเรียบร้อยแล้วค่ะ (ไม่เก็บรูปหลักฐานบนหน้าเว็บ) กดปุ่มสีเขียวด้านล่างเพื่อเปิด LINE @960njzha พร้อมข้อความสรุปตั๋ว <strong>#${escapeHtml(ticket.id.toUpperCase())}</strong> และส่งรูปหลักฐานในแชทได้เลยค่ะ</p>
               </div>
             </div>
 
@@ -3182,13 +3159,13 @@ export class CustomerController {
         <div class="text-center space-y-2 pt-1">
           <div class="flex flex-wrap items-center justify-center gap-2">
             <a href="${escapeHtml(ticket.lineTicketUrl)}" target="_blank" rel="noopener noreferrer" data-send-line-ticket="1" class="min-h-[46px] inline-flex items-center justify-center rounded-full bg-[#06C755] px-7 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-90">
-              ส่งตั๋ว #${escapeHtml(ticket.id.toUpperCase())} เข้า LINE ${escapeHtml(settings.lineId)} →
+              เปิด LINE @960njzha พร้อมสรุปคิว #${escapeHtml(ticket.id.toUpperCase())} →
             </a>
             <button type="button" data-copy-line-ticket="1" class="min-h-[44px] rounded-full border border-[#DFB9C7] bg-white px-5 py-3 text-xs font-semibold text-[#23191E] hover:border-[#B9375E]">
-              คัดลอกข้อความตั๋วคิว
+              คัดลอกข้อความสรุปคิว
             </button>
           </div>
-          <p class="text-[11px] text-[#6E5660]">กดเปิด LINE แล้วส่งข้อความตั๋วที่ระบบพิมพ์ไว้ให้ได้เลยค่ะ</p>
+          <p class="text-[11px] font-medium text-[#6E5660]">ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น</p>
         </div>
 
         <div class="pt-2 border-t border-[#EBCBD6] flex justify-end">
@@ -3447,7 +3424,7 @@ export class CustomerController {
               กรุณาเปิดใน Safari หรือ Chrome
             </h2>
             <p class="text-xs text-[#5A444E] leading-relaxed">
-              การเปิดผ่านเบราว์เซอร์ในแอป ${escapeHtml(appName)} อาจทำให้แนบรูปเอกสาร ย่อรูป หรือกดยืนยันคิวไม่ติดค่ะ
+              การเปิดผ่านเบราว์เซอร์ในแอป ${escapeHtml(appName)} อาจทำให้กดยืนยันคิวหรือเปิดลิงก์ LINE @960njzha ไม่ติดค่ะ
             </p>
           </div>
 
@@ -3474,41 +3451,6 @@ export class CustomerController {
           </div>
         </div>
       </div>
-    `;
-  }
-
-  private renderUploadCard(
-    key: 'idCard' | 'selfie' | 'slip',
-    label: string,
-    dataUrl: string,
-    locked = false,
-  ): string {
-    if (locked && !dataUrl) {
-      return `
-        <button type="button" data-locked-upload="1" class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DFB9C7] bg-[#F7E5EC]/45 p-3 text-center opacity-70 cursor-not-allowed transition-colors">
-          <div class="h-20 flex flex-col items-center justify-center text-[#8B6F7A] space-y-1">
-            <span class="text-xs font-bold text-[#9E2B4D]">ล็อกอยู่</span>
-            <span class="text-[11px] leading-tight">${escapeHtml(label)}</span>
-            <span class="text-[10px] text-[#9E2B4D]">ติ๊กยอมชดใช้ด้านบนก่อน</span>
-          </div>
-        </button>
-      `;
-    }
-    return `
-      <label class="relative overflow-hidden touch-manipulation flex flex-col items-center justify-center rounded-2xl border-2 border-dashed ${
-        dataUrl ? 'border-[#B9375E] bg-[#FFF5F8]' : 'border-[#DFB9C7] bg-[#FFFDFD]'
-      } p-3 text-center cursor-pointer hover:border-[#B9375E] transition-colors">
-        <input type="file" accept="image/*" data-upload-doc="${key}" ${locked ? 'disabled' : ''} class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0" />
-        ${
-          dataUrl
-            ? `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(label)}" class="h-20 w-full rounded-xl object-cover mb-2 pointer-events-none" />
-               <span class="text-[11px] font-semibold text-[#9E2B4D] pointer-events-none">อัปโหลดแล้ว (เปลี่ยนรูป)</span>`
-            : `<div class="h-20 flex flex-col items-center justify-center text-[#6E5660] space-y-1 pointer-events-none">
-                 <span class="text-lg font-bold text-[#B9375E]">+</span>
-                 <span class="text-[11px] leading-tight">${escapeHtml(label)}</span>
-               </div>`
-        }
-      </label>
     `;
   }
 
@@ -3574,11 +3516,6 @@ export class CustomerController {
     if (!this.socialHandle.trim() || !this.facebookHandle.trim()) {
       missing.push('ชื่อบัญชี Instagram (IG) และ Facebook');
     }
-    if (!this.isReusingSavedKyc()) {
-      if (!this.idCardImage) missing.push('แนบรูปบัตรประชาชน');
-      if (!this.selfieWithIdImage) missing.push('แนบรูปเซลฟี่คู่บัตรประชาชน');
-    }
-    if (!this.paymentSlipImage) missing.push('แนบสลิปโอนเงิน');
     if (
       !this.damageLiabilityAccepted ||
       !this.socialVerifiedAccepted ||
@@ -3604,12 +3541,7 @@ export class CustomerController {
     const databaseId = details.databaseId || activeFirebaseInfo.firestoreDatabaseId || '(default)';
     const imageSummary =
       details.imageSummary ||
-      getBookingImageSizesSummary(
-        this.idCardImage,
-        this.selfieWithIdImage,
-        this.paymentSlipImage,
-        this.isReusingSavedKyc(),
-      ).summary;
+      'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
     const code = details.code || 'unknown';
     const message = details.message || '(empty error message)';
     const host = typeof window !== 'undefined' ? window.location.host : '-';
@@ -3620,7 +3552,7 @@ export class CustomerController {
       `Step ที่พัง: ${details.step}`,
       `error.code: ${code}`,
       `error.message: ${message}`,
-      `ขนาดรูป: ${imageSummary}`,
+      `ช่องทางส่งหลักฐาน: ${imageSummary}`,
       `Firebase projectId: ${projectId}`,
       `Firebase databaseId: ${databaseId}`,
       details.extra ? `ข้อมูลเพิ่มเติม: ${details.extra}` : '',
@@ -3653,9 +3585,6 @@ export class CustomerController {
     bookingRef: string;
   } {
     const lineId = (settings.lineId || '@960njzha').trim() || '@960njzha';
-    const docStatus = this.isReusingSavedKyc()
-      ? 'ใช้บัตรเดิมที่ยืนยันไว้แล้ว + แนบสลิปโอนเงินพร้อมส่งในแชท'
-      : `แนบรูปในหน้าเว็บแล้ว (บัตรประชาชน / เซลฟี่คู่บัตร / สลิปโอนเงิน)`;
     const lines = [
       `ขอจองคิวกล้อง (${settings.shopName})`,
       bookingRef ? `เลขอ้างอิงชั่วคราว: #${bookingRef.toUpperCase()}` : '',
@@ -3669,8 +3598,7 @@ export class CustomerController {
       `IG: ${this.socialHandle.trim() || '-'} | FB: ${this.facebookHandle.trim() || '-'}`,
       `จุดนัดรับ/ที่อยู่: ${this.customerAddress.trim() || (this.handoffMethod === 'pickup' ? 'มารับเองหน้าร้านโคราช (บ้านเลขที่ 90/1)' : '-')}`,
       `ยอดรวมทั้งหมด: ${formatTHB(pricing.totalPrice)} (รวมมัดจำ ${formatTHB(pricing.depositFee)})`,
-      `สถานะเอกสาร: ${docStatus}`,
-      'รบกวนแอดมินตรวจสอบและล็อกคิวให้ด้วยนะคะ (จะส่งรูปบัตร/สลิปตามในแชทนี้ค่ะ)',
+      '⚠️ ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น',
     ].filter(Boolean);
     const summaryText = lines.join('\n');
     const lineMessageUrl = buildLineUrlFromMessage(lineId, summaryText);
@@ -3701,7 +3629,7 @@ export class CustomerController {
                 <div class="space-y-0.5">
                   <p class="font-bold text-emerald-900 text-sm">ส่งสรุปคิวผ่าน LINE ${escapeHtml(lineFb.lineId)} เพื่อล็อกคิวทันที</p>
                   <p class="text-[11px] text-emerald-800/90 leading-relaxed">
-                    ระบบรับคิวออนไลน์ขัดข้องชั่วคราว สามารถกดปุ่มด้านล่างเพื่อส่งสรุปคิวพร้อมแนบสลิปและรูปยืนยันทาง LINE ร้านได้เลยค่ะ (ข้อมูลของคุณยังอยู่ครบ)
+                    ระบบรับคิวออนไลน์ขัดข้องชั่วคราว สามารถกดปุ่มด้านล่างเพื่อเปิด LINE @960njzha พร้อมสรุปคิวได้เลยค่ะ (ข้อมูลของคุณยังอยู่ครบ)
                   </p>
                 </div>
                 <button type="button" data-dismiss-line-fallback="1" class="shrink-0 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
@@ -3711,17 +3639,17 @@ export class CustomerController {
               <pre class="whitespace-pre-wrap rounded-xl border border-emerald-200 bg-white/95 p-3 font-sans text-[11px] leading-relaxed text-emerald-950 select-all break-words">${escapeHtml(lineFb.summaryText)}</pre>
               <div class="flex flex-wrap items-center gap-2">
                 <a href="${escapeHtml(lineFb.lineMessageUrl)}" target="_blank" rel="noopener noreferrer" data-line-fallback-open="1" class="rounded-full bg-[#06C755] px-4 py-2.5 text-[11px] font-bold text-white shadow-sm hover:bg-[#05b14c] touch-manipulation">
-                  เปิด LINE ${escapeHtml(lineFb.lineId)} พร้อมสรุปคิว ↗
+                  เปิด LINE @960njzha พร้อมสรุปคิว ↗
                 </a>
                 <button type="button" data-copy-line-fallback="1" class="rounded-full bg-emerald-800 px-4 py-2.5 text-[11px] font-semibold text-white hover:bg-emerald-900 touch-manipulation cursor-pointer">
                   คัดลอกข้อความสรุปคิว
                 </button>
                 <a href="${escapeHtml(lineFb.lineProfileUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-full border border-[#06C755] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#059440] hover:bg-emerald-50">
-                  เปิดแชทร้าน ${escapeHtml(lineFb.lineId)} ↗
+                  เปิดแชทร้าน @960njzha ↗
                 </a>
               </div>
-              <p class="text-[10px] text-emerald-700/90">
-                กรุณาส่งรูปบัตรประชาชน รูปเซลฟี่คู่บัตร และสลิปโอนเงินตามในแชท LINE เพื่อให้แอดมินยืนยันคิวทันทีค่ะ
+              <p class="text-[11px] font-semibold text-emerald-900">
+                ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น
               </p>
             </div>`
           : ''
@@ -3741,7 +3669,7 @@ export class CustomerController {
                       <p><span class="font-bold text-rose-700">Step ที่พัง:</span> ${escapeHtml(diag.step)}</p>
                       <p><span class="font-bold text-rose-700">error.code:</span> <span class="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-900">${escapeHtml(diag.code)}</span></p>
                       <p><span class="font-bold text-rose-700">error.message:</span> ${escapeHtml(diag.message)}</p>
-                      <p><span class="font-bold text-rose-700">ขนาดรูป:</span> ${escapeHtml(diag.imageSummary)}</p>
+                      <p><span class="font-bold text-rose-700">ช่องทางส่งหลักฐาน:</span> ${escapeHtml(diag.imageSummary)}</p>
                       <p><span class="font-bold text-rose-700">projectId:</span> ${escapeHtml(diag.projectId)}</p>
                       <p><span class="font-bold text-rose-700">databaseId:</span> ${escapeHtml(diag.databaseId)}</p>
                       ${
@@ -3777,8 +3705,8 @@ export class CustomerController {
       } px-3.5 py-2.5 text-[11px] space-y-1">
         ${
           missingItems.length === 0
-            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูล แนบรูป และติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย</p>`
-            : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอก/แนบให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
+            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูลและติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย (ต้องส่งรูปหลักฐาน บัตรประชาชน, เซลฟี่คู่บัตร, สลิป ใน LINE @960njzha เท่านั้น)</p>`
+            : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอกให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
                <ul class="space-y-1">${missingItems
                  .map((m) => {
                    const target = m.includes('ข้อตกลง')
@@ -3836,19 +3764,6 @@ export class CustomerController {
     if (!this.validateStep2CustomerInfo()) {
       return false;
     }
-    const reusingKyc = this.isReusingSavedKyc();
-    if (!reusingKyc && (!this.idCardImage || !this.selfieWithIdImage)) {
-      const msg = 'กรุณาแนบรูปบัตรประชาชนและรูปเซลฟี่คู่บัตรให้ครบถ้วนค่ะ';
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
-      return false;
-    }
-    if (!this.paymentSlipImage) {
-      const msg = 'กรุณาแนบสลิปโอนเงินให้ครบถ้วนก่อนออกตั๋วค่ะ';
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
-      return false;
-    }
     if (
       !this.damageLiabilityAccepted ||
       !this.socialVerifiedAccepted ||
@@ -3868,12 +3783,11 @@ export class CustomerController {
   private async submitFinalBookingOrder(settings: StorePublicSettings, triggerBtn?: HTMLButtonElement | null): Promise<void> {
     if (this.isSubmitting) return;
 
-    const STEP1 = 'Step 1: ตรวจสอบข้อมูล/รูป 3 ช่อง';
-    const STEP2 = 'Step 2: บีบอัด/เตรียมไฟล์รูป';
-    const STEP3 = 'Step 3: เขียนข้อมูลลง Firestore';
+    const STEP1 = 'Step 1: ตรวจสอบข้อมูลการจอง';
+    const STEP3 = 'Step 3: บันทึกข้อมูลการจองผ่าน /api/bookings';
     const projectId = activeFirebaseInfo.projectId || '(empty)';
     const databaseId = activeFirebaseInfo.firestoreDatabaseId || '(default)';
-    const reusingKyc = this.isReusingSavedKyc();
+    const evidenceSummary = 'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
 
     const extractRaw = (err: unknown): { code: string; message: string } => {
       if (err instanceof BookingDiagnosticError) {
@@ -3924,36 +3838,16 @@ export class CustomerController {
     }
 
     try {
-      // ── Step 1: ตรวจสอบข้อมูลและรูป 3 ช่อง ──
+      // ── Step 1: ตรวจสอบข้อมูลการจอง ──
       let cam: CameraItem;
       let pricing: ReturnType<CustomerController['computePricing']>;
       try {
-        if (this.isUploadingDocCount > 0) {
-          throw new BookingDiagnosticError({
-            step: STEP1,
-            code: 'upload-in-progress',
-            rawMessage: 'กรุณารอสักครู่ ระบบกำลังย่อขนาดรูปเอกสารให้เสร็จก่อนกดยืนยันค่ะ',
-            imageSummary: getBookingImageSizesSummary(
-              this.idCardImage,
-              this.selfieWithIdImage,
-              this.paymentSlipImage,
-              reusingKyc,
-            ).summary,
-            projectId,
-            databaseId,
-          });
-        }
         if (!this.validateStep2CustomerInfo()) {
           throw new BookingDiagnosticError({
             step: STEP1,
             code: 'validation-customer-info',
             rawMessage: this.step2SubmitError || 'ข้อมูลผู้เช่าไม่ครบถ้วน',
-            imageSummary: getBookingImageSizesSummary(
-              this.idCardImage,
-              this.selfieWithIdImage,
-              this.paymentSlipImage,
-              reusingKyc,
-            ).summary,
+            imageSummary: evidenceSummary,
             projectId,
             databaseId,
           });
@@ -3962,13 +3856,8 @@ export class CustomerController {
           throw new BookingDiagnosticError({
             step: STEP1,
             code: 'validation-booking-inputs',
-            rawMessage: this.step2SubmitError || 'กรุณาแนบรูปและติ๊กข้อตกลงให้ครบถ้วน',
-            imageSummary: getBookingImageSizesSummary(
-              this.idCardImage,
-              this.selfieWithIdImage,
-              this.paymentSlipImage,
-              reusingKyc,
-            ).summary,
+            rawMessage: this.step2SubmitError || 'กรุณาติ๊กข้อตกลงให้ครบถ้วน',
+            imageSummary: evidenceSummary,
             projectId,
             databaseId,
           });
@@ -3980,12 +3869,7 @@ export class CustomerController {
             step: STEP1,
             code: 'camera-inactive',
             rawMessage: `กล้อง ${cam.name} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`,
-            imageSummary: getBookingImageSizesSummary(
-              this.idCardImage,
-              this.selfieWithIdImage,
-              this.paymentSlipImage,
-              reusingKyc,
-            ).summary,
+            imageSummary: evidenceSummary,
             projectId,
             databaseId,
           });
@@ -4002,12 +3886,7 @@ export class CustomerController {
             step: STEP1,
             code: 'slot-unavailable',
             rawMessage: 'กล้องหรือช่วงเวลานี้มีผู้จองเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่น',
-            imageSummary: getBookingImageSizesSummary(
-              this.idCardImage,
-              this.selfieWithIdImage,
-              this.paymentSlipImage,
-              reusingKyc,
-            ).summary,
+            imageSummary: evidenceSummary,
             projectId,
             databaseId,
           });
@@ -4017,92 +3896,14 @@ export class CustomerController {
           failStep(err.step, err.code, err.rawMessage, err.imageSummary, err.extra);
         } else {
           const raw = extractRaw(err);
-          failStep(STEP1, raw.code, raw.message);
+          failStep(STEP1, raw.code, raw.message, evidenceSummary);
         }
         return;
       }
 
-      // ── Step 2: บีบอัด/เตรียมไฟล์รูป (พร้อมแจ้งขนาดรวม KB/MB) ──
-      let imgInfo = getBookingImageSizesSummary(
-        this.idCardImage,
-        this.selfieWithIdImage,
-        this.paymentSlipImage,
-        reusingKyc,
-      );
+      // ── Step 2 & 3: บันทึกเฉพาะข้อมูลการจองผ่าน /api/bookings (ไม่ส่งรูปหลักฐานบนเว็บ) ──
       if (triggerBtn) {
-        triggerBtn.textContent = `Step 2/3 เตรียมรูป (${formatBytesSummary(imgInfo.totalBytes)})...`;
-      }
-      try {
-        const validateDataUrl = (label: string, val: string, required: boolean) => {
-          const trimmed = (val || '').trim();
-          if (!trimmed) {
-            if (required) {
-              throw new BookingDiagnosticError({
-                step: STEP2,
-                code: 'missing-image-data',
-                rawMessage: `ไม่พบข้อมูล${label}`,
-                imageSummary: imgInfo.summary,
-                projectId,
-                databaseId,
-              });
-            }
-            return;
-          }
-          if (!trimmed.startsWith('data:image/') || trimmed.length < 20) {
-            throw new BookingDiagnosticError({
-              step: STEP2,
-              code: 'invalid-image-format',
-              rawMessage: `รูปแบบไฟล์${label}ไม่ถูกต้อง (length=${trimmed.length}, prefix=${trimmed.slice(0, 24)})`,
-              imageSummary: imgInfo.summary,
-              projectId,
-              databaseId,
-            });
-          }
-          if (trimmed.length > 340000) {
-            throw new BookingDiagnosticError({
-              step: STEP2,
-              code: 'image-too-large',
-              rawMessage: `${label}มีขนาดใหญ่เกินกำหนด (${formatBytesSummary(trimmed.length)} > 332.0 KB)`,
-              imageSummary: imgInfo.summary,
-              projectId,
-              databaseId,
-            });
-          }
-        };
-
-        validateDataUrl('รูปบัตรประชาชน', this.idCardImage, !reusingKyc);
-        validateDataUrl('รูปเซลฟี่คู่บัตร', this.selfieWithIdImage, !reusingKyc);
-        validateDataUrl('รูปสลิปโอนเงิน', this.paymentSlipImage, true);
-
-        imgInfo = getBookingImageSizesSummary(
-          this.idCardImage,
-          this.selfieWithIdImage,
-          this.paymentSlipImage,
-          reusingKyc,
-        );
-        if (imgInfo.totalBytes > 750000) {
-          throw new BookingDiagnosticError({
-            step: STEP2,
-            code: 'image-total-too-large',
-            rawMessage: `ขนาดรูปภาพรวมใหญ่เกินขีดจำกัด (${formatBytesSummary(imgInfo.totalBytes)} > 732.4 KB)`,
-            imageSummary: imgInfo.summary,
-            projectId,
-            databaseId,
-          });
-        }
-      } catch (err) {
-        if (err instanceof BookingDiagnosticError) {
-          failStep(err.step, err.code, err.rawMessage, err.imageSummary, err.extra);
-        } else {
-          const raw = extractRaw(err);
-          failStep(STEP2, raw.code, raw.message, imgInfo.summary);
-        }
-        return;
-      }
-
-      // ── Step 3: เขียนข้อมูลลง Firestore ──
-      if (triggerBtn) {
-        triggerBtn.textContent = `Step 3/3 บันทึกคิว (${formatBytesSummary(imgInfo.totalBytes)})...`;
+        triggerBtn.textContent = 'Step 2/3 & 3/3 บันทึกข้อมูลการจอง...';
       }
       try {
         const effectiveAddress =
@@ -4134,10 +3935,10 @@ export class CustomerController {
             damageLiabilityAccepted: this.damageLiabilityAccepted,
             rulesAccepted: this.rulesAccepted,
             pdpaConsentAccepted: this.pdpaConsentAccepted,
-            idCardImage: this.idCardImage,
-            selfieWithIdImage: this.selfieWithIdImage,
-            reuseSavedKyc: reusingKyc,
-            paymentSlipImage: this.paymentSlipImage,
+            idCardImage: '',
+            selfieWithIdImage: '',
+            reuseSavedKyc: false,
+            paymentSlipImage: '',
           },
           (label) => {
             if (triggerBtn) {
@@ -4146,7 +3947,6 @@ export class CustomerController {
           },
         );
 
-        const wasShipping = this.handoffMethod === 'shipping';
         this.currentReceiptTicket = receipt;
         this.ticketModalTab = 'bill';
         this.handoffModalOpen = true;
@@ -4167,9 +3967,6 @@ export class CustomerController {
         this.customerAddress = '';
         this.socialHandle = '';
         this.facebookHandle = '';
-        this.idCardImage = '';
-        this.selfieWithIdImage = '';
-        this.paymentSlipImage = '';
         this.lastKycLookupPhone = '';
         this.phoneKycVerified = false;
         this.overrideSavedKyc = false;
@@ -4186,11 +3983,9 @@ export class CustomerController {
         }
         void this.onRefreshAvailability?.();
         showToast(
-          wasShipping
-            ? `จองสำเร็จ! ออกตั๋ว #${receipt.id.toUpperCase()} เรียบร้อยแล้ว (บันทึกที่อยู่จัดส่งต่างจังหวัด)`
-            : `จองสำเร็จ! ออกตั๋ว #${receipt.id.toUpperCase()} เรียบร้อยแล้ว กดส่งตั๋ว LINE ได้เลยค่ะ`,
+          `จองสำเร็จ! ออกตั๋ว #${receipt.id.toUpperCase()} แล้ว — ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น`,
           'success',
-          8000,
+          9000,
         );
       } catch (err) {
         if (err instanceof BookingApiFallbackError) {
@@ -4247,12 +4042,12 @@ export class CustomerController {
             err.step,
             err.code,
             err.rawMessage,
-            err.imageSummary || imgInfo.summary,
+            err.imageSummary || evidenceSummary,
             err.extra,
             `[${err.step}] ${err.code}: ${err.rawMessage}`,
           );
         } else {
-          failStep(STEP3, rawErrCheck.code, rawErrCheck.message, imgInfo.summary);
+          failStep(STEP3, rawErrCheck.code, rawErrCheck.message, evidenceSummary);
         }
       }
     } finally {
@@ -5191,6 +4986,7 @@ export class CustomerController {
             `IG: ${this.socialHandle || '-'} | FB: ${this.facebookHandle || '-'}`,
             `ที่อยู่/หมายเหตุ: ${this.customerAddress || '-'}`,
             `ยอดรวม: ${formatTHB(pricingNow.totalPrice)} (รวมมัดจำ ${formatTHB(pricingNow.depositFee)})`,
+            '⚠️ ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น',
             this.step2SubmitDiag
               ? `\n${this.step2SubmitDiag.copyText}`
               : this.step2SubmitError
@@ -5199,7 +4995,7 @@ export class CustomerController {
           ].filter(Boolean);
           void copySafe(
             msgLines.join('\n'),
-            `คัดลอกข้อมูลคิวแล้ว กดเปิด LINE ${settings.lineId} ส่งให้ร้านพร้อมรูปสลิปได้เลยค่ะ`,
+            `คัดลอกสรุปคิวแล้ว กรุณาส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น`,
           );
           return;
         }
@@ -5244,56 +5040,7 @@ export class CustomerController {
       });
     });
 
-    // Document uploads (hardware-accelerated compression + cross-device WebView fallback)
-    root.querySelectorAll<HTMLInputElement>('[data-upload-doc]').forEach((input) => {
-      input.addEventListener('change', async () => {
-        if (this.isFormStep()) {
-          this.syncStep3FormFields(root);
-        }
-        const file = input.files?.[0];
-        if (!file) return;
-        const docKey = input.dataset.uploadDoc as 'idCard' | 'selfie' | 'slip';
-        const cardLabel = input.closest('label');
-        const statusHost = cardLabel?.querySelector('div, span:last-child');
-        const prevText = statusHost?.textContent ?? null;
-        if (cardLabel) cardLabel.classList.add('opacity-70');
-        if (statusHost) statusHost.textContent = 'กำลังย่อขนาดรูป...';
-        this.isUploadingDocCount += 1;
-        try {
-          const compressed = await Promise.race([
-            compressImageToDataUrl(file, 480, 0.48, 85000),
-            new Promise<string>((_, reject) =>
-              setTimeout(
-                () =>
-                  reject(
-                    new Error('ใช้เวลาย่อรูปนานเกินไป กรุณาแคปหน้าจอรูปภาพหรือเลือกไฟล์ JPG แล้วลองใหม่ค่ะ'),
-                  ),
-                20000,
-              ),
-            ),
-          ]);
-          if (!compressed || compressed.length < 20 || !compressed.startsWith('data:image/')) {
-            throw new Error('ไฟล์รูปไม่สมบูรณ์ กรุณาเลือกไฟล์ JPG หรือ PNG ใหม่อีกครั้งค่ะ');
-          }
-          if (docKey === 'idCard') this.idCardImage = compressed;
-          if (docKey === 'selfie') this.selfieWithIdImage = compressed;
-          if (docKey === 'slip') this.paymentSlipImage = compressed;
-          this.step2SubmitError = '';
-          const kb = Math.max(1, Math.round(compressed.length / 1024));
-          showToast(`แนบรูปสำเร็จ (ย่อเหลือ ~${kb} KB)`, 'success');
-        } catch (err) {
-          if (cardLabel) cardLabel.classList.remove('opacity-70');
-          if (statusHost && prevText !== null) statusHost.textContent = prevText;
-          const msg = formatFriendlyError(err, 'อัปโหลดรูปไม่สำเร็จ กรุณาลองเลือกไฟล์ JPG หรือ PNG');
-          this.step2SubmitError = msg;
-          showToast(msg, 'error', 8000);
-        } finally {
-          this.isUploadingDocCount = Math.max(0, this.isUploadingDocCount - 1);
-          input.value = '';
-          this.onStateChange();
-        }
-      });
-    });
+    // Evidence-photo web uploads are intentionally disabled; customers send evidence only in LINE @960njzha.
 
     // Ephemeral Receipt Condition Photo Upload (after-use/return only; before-use is shop/admin only)
     root.querySelectorAll<HTMLInputElement>('[data-upload-receipt-photo]').forEach((input) => {

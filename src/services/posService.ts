@@ -77,7 +77,6 @@ import {
   sanitizePackageMap,
 } from '../ui/helpers';
 import {
-  buildFullBackupBundle,
   clearTransientBrowserCaches,
   ensureLocalDbSeeded,
   getLocalStorageUsageStats,
@@ -1498,10 +1497,10 @@ export interface CreateBookingInput {
   damageLiabilityAccepted: boolean;
   rulesAccepted: boolean;
   pdpaConsentAccepted: boolean;
-  idCardImage: string;
-  selfieWithIdImage: string;
+  idCardImage?: string;
+  selfieWithIdImage?: string;
   reuseSavedKyc?: boolean;
-  paymentSlipImage: string;
+  paymentSlipImage?: string;
 }
 
 export interface BookingErrorDetails {
@@ -1692,16 +1691,11 @@ export async function createBookingOrder(
 ): Promise<CustomerReceiptTicket> {
   const projectId = activeFirebaseInfo.projectId || '(empty)';
   const databaseId = activeFirebaseInfo.firestoreDatabaseId || '(default)';
-  let imgSummary = getBookingImageSizesSummary(
-    input.idCardImage,
-    input.selfieWithIdImage,
-    input.paymentSlipImage,
-    Boolean(input.reuseSavedKyc),
-  ).summary;
+  const imgSummary = 'ส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
 
-  const STEP1 = 'Step 1: ตรวจสอบข้อมูล/รูป 3 ช่อง';
-  const STEP2 = 'Step 2: บีบอัด/เตรียมไฟล์รูปและเช็กคิว';
-  const STEP3 = 'Step 3: เขียนข้อมูลลง Firestore';
+  const STEP1 = 'Step 1: ตรวจสอบข้อมูลการจอง';
+  const STEP2 = 'Step 2: ตรวจสอบคิวว่างและราคา';
+  const STEP3 = 'Step 3: บันทึกข้อมูลการจองผ่าน /api/bookings';
 
   const makeDiag = (step: string, code: string, rawMessage: string, extra?: string) =>
     new BookingDiagnosticError({
@@ -1714,11 +1708,10 @@ export async function createBookingOrder(
       extra,
     });
 
-  // ── Step 1: Validate inputs & 3-photo requirements ──
+  // ── Step 1: Validate customer booking inputs (no web evidence-photo uploads) ──
   onProgress?.('Step 1/3 ตรวจสอบข้อมูล...');
   let cleanPhone = '';
   let cleanGuardian = '';
-  let hasValidIdPair = false;
   try {
     if (!DATE_KEY_PATTERN.test(input.dateKey)) {
       throw makeDiag(STEP1, 'invalid-date', `รูปแบบวันที่เช่าไม่ถูกต้อง (${input.dateKey || '-'})`);
@@ -1739,19 +1732,6 @@ export async function createBookingOrder(
     }
     if (!input.damageLiabilityAccepted || !input.rulesAccepted || !input.pdpaConsentAccepted || !input.socialVerifiedAccepted) {
       throw makeDiag(STEP1, 'missing-consent', 'กรุณายอมรับเงื่อนไขการเช่า ความรับผิดชอบความเสียหาย และนโยบาย PDPA ให้ครบถ้วน');
-    }
-    const hasValidSlip = Boolean(input.paymentSlipImage && input.paymentSlipImage.length >= 20);
-    hasValidIdPair = Boolean(
-      input.idCardImage &&
-        input.idCardImage.length >= 20 &&
-        input.selfieWithIdImage &&
-        input.selfieWithIdImage.length >= 20,
-    );
-    if (!hasValidSlip) {
-      throw makeDiag(STEP1, 'missing-slip', 'กรุณาแนบสลิปโอนเงินให้ครบถ้วนก่อนกดยืนยันคิวค่ะ');
-    }
-    if (!input.reuseSavedKyc && !hasValidIdPair) {
-      throw makeDiag(STEP1, 'missing-id-photos', 'กรุณาแนบรูปบัตรประชาชนและรูปเซลฟี่คู่บัตรให้ครบถ้วนค่ะ');
     }
   } catch (err) {
     if (err instanceof BookingDiagnosticError) throw err;
@@ -1785,12 +1765,12 @@ export async function createBookingOrder(
   }
 
   if (db) {
-    // ── Step 2: Pre-flight Firestore reads & image size/format preparation ──
-    onProgress?.('Step 2/3 เตรียมรูปและเช็กคิว...');
+    // ── Step 2: Pre-flight Firestore reads & queue/pricing verification ──
+    onProgress?.('Step 2/3 ตรวจสอบคิวว่างและราคา...');
     const timeoutMsg =
       'การเชื่อมต่ออินเทอร์เน็ตช้าหรือขาดหาย กรุณาตรวจสอบสัญญาณแล้วกดยืนยันใหม่อีกครั้งค่ะ';
     const needsLoyaltyCheck = Boolean(
-      (input.pointsToRedeem || 0) > 0 || input.useFreeSixth || input.reuseSavedKyc,
+      (input.pointsToRedeem || 0) > 0 || input.useFreeSixth,
     );
     const hasPromoCode = Boolean(input.promoCode && input.promoCode.trim());
 
@@ -1892,7 +1872,6 @@ export async function createBookingOrder(
         }
       }
     }
-    const canReuseSavedKyc = Boolean(input.reuseSavedKyc && loyaltyPass?.kycVerified === true);
 
     const baseRentalPrice = Math.max(0, Number(computeCameraRentalPrice(cam, input.rentalType, durationCount)) || 0);
     const batteryFee = extraBatteries * 50;
@@ -1943,53 +1922,11 @@ export async function createBookingOrder(
     const depositAmount = Math.max(0, Number(cam.depositAmount ?? settings.bookingDepositAmount ?? 100) || 0);
     const totalPrice = Math.max(0, rentalSubtotal - totalDiscount) + depositAmount;
 
-    const kycReusedFlag = Boolean(canReuseSavedKyc && !hasValidIdPair);
-    if (!kycReusedFlag && !hasValidIdPair) {
-      throw makeDiag(
-        STEP1,
-        'kyc-not-verified',
-        'ไม่พบสถานะยืนยันบัตรเดิมของเบอร์นี้ กรุณาแนบรูปบัตรประชาชนและรูปคู่บัตรอีกครั้งนะคะ',
-      );
-    }
-    const rawIdCard = kycReusedFlag ? '' : String(input.idCardImage || '').trim();
-    const rawSelfie = kycReusedFlag ? '' : String(input.selfieWithIdImage || '').trim();
-    const rawSlip = String(input.paymentSlipImage || '').trim();
-    const preparedImgs = getBookingImageSizesSummary(rawIdCard, rawSelfie, rawSlip, kycReusedFlag);
-    imgSummary = preparedImgs.summary;
-
-    const perFieldMax = Math.min(340000, BLUEPRINT_LIMITS.imageDataMax);
-    if (rawIdCard.length > perFieldMax) {
-      throw makeDiag(
-        STEP2,
-        'image-too-large',
-        `รูปบัตรประชาชนมีขนาดใหญ่เกินกำหนด (${formatBytesSummary(rawIdCard.length)} > ${formatBytesSummary(perFieldMax)})`,
-      );
-    }
-    if (rawSelfie.length > perFieldMax) {
-      throw makeDiag(
-        STEP2,
-        'image-too-large',
-        `รูปเซลฟี่คู่บัตรมีขนาดใหญ่เกินกำหนด (${formatBytesSummary(rawSelfie.length)} > ${formatBytesSummary(perFieldMax)})`,
-      );
-    }
-    if (rawSlip.length > perFieldMax) {
-      throw makeDiag(
-        STEP2,
-        'image-too-large',
-        `รูปสลิปโอนเงินมีขนาดใหญ่เกินกำหนด (${formatBytesSummary(rawSlip.length)} > ${formatBytesSummary(perFieldMax)})`,
-      );
-    }
-    const cleanIdCard = rawIdCard;
-    const cleanSelfie = rawSelfie;
-    const cleanSlip = rawSlip;
-    const totalCharsPreCheck = cleanIdCard.length + cleanSelfie.length + cleanSlip.length;
-    if (totalCharsPreCheck > 750000) {
-      throw makeDiag(
-        STEP2,
-        'image-total-too-large',
-        `ขนาดไฟล์รูปภาพรวมกันใหญ่เกินกำหนด (${formatBytesSummary(totalCharsPreCheck)} > 732.4 KB)`,
-      );
-    }
+    // Evidence photos (ID card, selfie with ID, slip) are never stored on the website
+    const kycReusedFlag = false;
+    const cleanIdCard = '';
+    const cleanSelfie = '';
+    const cleanSlip = '';
 
     const bookingId = `bk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const slotId = `slot_${bookingId}`;
@@ -2271,10 +2208,10 @@ export async function createBookingOrder(
     depositIncludedInTotal: true,
     depositPaid: false,
     depositStatus: 'pending_verify',
-    idCardImage: input.reuseSavedKyc && !hasValidIdPair ? '' : clampStr(input.idCardImage || '', BLUEPRINT_LIMITS.imageDataMax),
-    selfieWithIdImage: input.reuseSavedKyc && !hasValidIdPair ? '' : clampStr(input.selfieWithIdImage || '', BLUEPRINT_LIMITS.imageDataMax),
-    kycReused: Boolean(input.reuseSavedKyc && !hasValidIdPair),
-    paymentSlipImage: clampStr(input.paymentSlipImage || '', BLUEPRINT_LIMITS.imageDataMax),
+    idCardImage: '',
+    selfieWithIdImage: '',
+    kycReused: false,
+    paymentSlipImage: '',
     status: 'pending',
     pointsEarned,
     pointsAwarded: false,
@@ -5043,7 +4980,7 @@ export async function deleteQueueSlotAdmin(slotId: string): Promise<void> {
 
 export function exportBackupAdmin(): BunnyBackupBundleV1 {
   assertAdminUnlocked();
-  return buildFullBackupBundle();
+  throw new Error('ปิดการส่งออกข้อมูลการจองและข้อมูลลูกค้าตามนโยบายความเป็นส่วนตัวของร้าน');
 }
 
 export function importBackupAdmin(rawJsonText: string): {

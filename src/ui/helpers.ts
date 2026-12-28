@@ -626,7 +626,7 @@ export function getDepositStatusMeta(o: BookingOrder): {
       readyToRefund: false,
       shortLabel: `โอนมัดจำ ${formatTHB(depositAmount)} แล้ว`,
       customerShortLabel: `โอนมัดจำ ${formatTHB(depositAmount)} แล้ว`,
-      customerMessage: `ยอดมัดจำ ${formatTHB(depositAmount)} ได้รับยืนยันแล้ว (แนบรูปตอนรับและตอนคืนในเว็บเพื่อรับมัดจำคืน)`,
+      customerMessage: `ยอดมัดจำ ${formatTHB(depositAmount)} ได้รับยืนยันแล้ว (ส่งรูปหลักฐานและเช็กสภาพกล้องทาง LINE @960njzha เท่านั้น)`,
       adminBadgeClass: 'border-sky-500/35 bg-sky-500/15 text-sky-300',
       customerBadgeClass: 'border-sky-300 bg-sky-50 text-sky-800',
     };
@@ -644,7 +644,7 @@ export function getDepositStatusMeta(o: BookingOrder): {
     readyToRefund: false,
     shortLabel: `ยังไม่โอนมัดจำ`,
     customerShortLabel: `รอตรวจสลิปมัดจำ ${formatTHB(depositAmount)}`,
-    customerMessage: `แนบสลิปรวมมัดจำ ${formatTHB(depositAmount)} แล้ว (รอแอดมินตรวจสลิป)`,
+    customerMessage: `ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น`,
     adminBadgeClass: 'border-rose-500/70 bg-rose-500/20 text-rose-300',
     customerBadgeClass: 'border-amber-300 bg-amber-50 text-amber-800',
   };
@@ -964,7 +964,7 @@ export function buildLineTicketMessage(
     `━━━━━━━━━━━━`,
     `ยอดโอนรวม (รวมมัดจำ ฿${booking.depositAmount}): ${formatTHB(booking.totalPrice)}`,
     ``,
-    `📎 เอกสาร: แนบบัตรประชาชน / รูปคู่บัตร / สลิปโอนเงินในระบบเรียบร้อยแล้ว`,
+    `⚠️ ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น`,
   ];
   return lines.filter((line) => line !== undefined && (line === '' || line.trim().length > 0)).join('\n');
 }

@@ -26,7 +26,6 @@ import {
   deleteQueueSlotAdmin,
   disableAllPromosAdmin,
   ensureCloudSeededOnAdminLogin,
-  exportBackupAdmin,
   fetchBookingsPageAdmin,
   fetchMemberKycAdmin,
   fetchMembersPageAdmin,
@@ -767,7 +766,7 @@ export class AdminController {
             <h1 class="font-display text-2xl font-semibold text-white">แดชบอร์ดสรุปยอดขายแยกตัวกล้อง ตารางเวลาว่าง-จอง และมัดจำรายคน</h1>
           </div>
           <button type="button" data-jump-tab="settings" class="rounded-xl border border-white/15 bg-[#131116] px-4 py-2 text-xs font-medium text-zinc-200 hover:border-[#FF4D8D]">
-            ตั้งค่าร้าน &amp; ดาวน์โหลด CSV
+            ตั้งค่าร้าน &amp; ข้อมูลระบบ
           </button>
         </div>
 
@@ -2413,17 +2412,14 @@ export class AdminController {
                 return '';
               }
             })()}
+            <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-200 leading-relaxed">
+              🔒 เพื่อคุ้มครองความเป็นส่วนตัวของลูกค้า ระบบปิดการส่งออก/ดาวน์โหลดข้อมูลการจองและข้อมูลลูกค้าทั้งหมดแล้ว และไม่เก็บรูปหลักฐานบนเว็บ (ลูกค้าต้องส่งรูปหลักฐาน บัตรประชาชน, เซลฟี่คู่บัตร, สลิป ใน LINE @960njzha เท่านั้น)
+            </div>
             <div class="flex flex-wrap gap-2">
-              <button type="button" id="export-full-backup-btn" class="rounded-xl bg-[#FF4D8D] px-3.5 py-2 font-semibold text-[#09090B] hover:bg-[#FF6BA0]">
-                สำรองข้อมูลทั้งหมด (Export JSON)
-              </button>
               <label class="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 font-semibold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer">
                 กู้คืนข้อมูล (Import JSON)
                 <input type="file" id="import-full-backup-input" accept=".json,application/json" class="hidden" />
               </label>
-              <button type="button" id="export-orders-csv-btn" class="rounded-xl border border-white/15 px-3.5 py-2 text-zinc-200 hover:border-[#FF4D8D]">
-                ดาวน์โหลด CSV รายการจอง
-              </button>
               <button type="button" id="copy-store-config-btn" class="rounded-xl border border-[#FF4D8D]/40 bg-[#FF4D8D]/10 px-3.5 py-2 font-semibold text-[#FF85B3] hover:bg-[#FF4D8D]/20">
                 คัดลอกโค้ดตั้งค่า (storeConfig)
               </button>
@@ -2634,12 +2630,8 @@ export class AdminController {
                 : '');
             const archivedDate = archivedRawDate ? formatThaiTimestamp(archivedRawDate) : '';
             const emptyKycMsg = this.inspectedOrderKycLoading
-              ? 'กำลังดึงรูปบัตรจากคลังลูกค้าประจำ...'
-              : o.kycReused
-                ? 'ไม่พบรูปบัตรในคลัง (อาจถูกลบตามคำขอ PDPA)'
-                : o.isManualOfflineBooking
-                  ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบรูปผ่านเว็บ)'
-                  : 'ยังไม่ได้แนบรูปผ่านเว็บ';
+              ? 'กำลังตรวจสอบข้อมูล...'
+              : 'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
             return `
               <div class="space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2691,7 +2683,7 @@ export class AdminController {
                         ? `<button data-zoom-img="${escapeHtml(o.paymentSlipImage)}" data-zoom-title="สลิปโอนเงิน - ${escapeHtml(o.customerName)}" class="w-full overflow-hidden rounded-xl border border-white/15 bg-black">
                             <img src="${escapeHtml(o.paymentSlipImage)}" alt="Payment Slip" class="h-40 w-full object-cover hover:scale-105 transition-transform" />
                           </button>`
-                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">${o.isManualOfflineBooking ? 'ลงคิวโดยแอดมิน (ไม่ได้แนบสลิปผ่านเว็บ)' : 'ยังไม่ได้แนบสลิปผ่านเว็บ'}</div>`
+                        : `<div class="flex h-40 items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0B0A0D] px-3 text-center text-xs text-zinc-400">ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น</div>`
                     }
                   </div>
                 </div>
@@ -5509,74 +5501,7 @@ export class AdminController {
       });
     });
 
-    // Export CSV (no owner report submission)
-
-    root.querySelector('#export-orders-csv-btn')?.addEventListener('click', () => {
-      const headers = ['OrderID', 'Date', 'Customer', 'Phone', 'GuardianPhone', 'IG', 'Facebook', 'Address', 'Camera', 'Type', 'Duration', 'ExtraBatteries', 'Reflex', 'ReflexFeeTHB', 'ReturningDiscountTHB', 'Handoff', 'ShippingTHB', 'DeliveryStatus', 'Courier', 'TrackingNumber', 'GrabTrackingUrl', 'Promo', 'NetRentalTHB', 'TotalPaidTHB', 'DepositTHB', 'DepositStatus', 'PickupPhoto', 'ReturnPhoto', 'Status'];
-      const rows = this.orders.map((o) => {
-        const dep = getDepositStatusMeta(o);
-        return [
-          o.id,
-          o.dateKey,
-          `"${o.customerName.replace(/"/g, '""')}"`,
-          o.phone,
-          o.guardianPhone || '',
-          `"${(o.socialHandle || '').replace(/"/g, '""')}"`,
-          `"${(o.facebookHandle || '').replace(/"/g, '""')}"`,
-          `"${(o.customerAddress || '').replace(/"/g, '""')}"`,
-          `"${o.cameraName.replace(/"/g, '""')}"`,
-          o.rentalType,
-          o.durationCount,
-          o.extraBatteries || 0,
-          o.rentReflex ? 'YES' : 'NO',
-          o.reflexFee || 0,
-          o.returningDiscountAmount || 0,
-          o.handoffMethod || 'pending',
-          o.shippingFee || 0,
-          o.deliveryStatus || 'preparing',
-          `"${(o.courierName || '').replace(/"/g, '""')}"`,
-          `"${(o.trackingNumber || '').replace(/"/g, '""')}"`,
-          `"${(o.grabTrackingUrl || '').replace(/"/g, '""')}"`,
-          o.usedFreeSixth ? 'FREE_6TH' : o.promoCode || '',
-          getBookingNetRentalPrice(o),
-          o.totalPrice,
-          dep.depositAmount,
-          o.depositStatus || (dep.isPaid ? 'paid_held' : 'pending_verify'),
-          dep.hasPickupPhoto ? 'YES' : 'NO',
-          dep.hasReturnPhoto ? 'YES' : 'NO',
-          o.status,
-        ].join(',');
-      });
-      const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `thebunny-cammy-orders-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast('ดาวน์โหลดไฟล์ CSV ยอดขายเรียบร้อย', 'success');
-    });
-
-    // Full JSON Backup Export & Restore Import
-    root.querySelector('#export-full-backup-btn')?.addEventListener('click', () => {
-      try {
-        const bundle = exportBackupAdmin();
-        const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `thebunny-cammy-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast(
-          `สำรองข้อมูลทั้งหมดเรียบร้อย (กล้อง ${bundle.data.cameras.length} · คิว ${bundle.data.slots.length} · ออเดอร์ ${bundle.data.orders.length})`,
-          'success',
-        );
-      } catch (err) {
-        showToast(formatFriendlyError(err, 'สำรองข้อมูลไม่สำเร็จ'), 'error');
-      }
-    });
+    // Customer booking CSV/JSON exports are disabled to protect customer privacy.
 
     root.querySelector('#import-full-backup-input')?.addEventListener('change', async (e) => {
       const input = e.currentTarget as HTMLInputElement;

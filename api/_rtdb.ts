@@ -38,19 +38,6 @@ export function sanitizeString(value: unknown, maxLen: number): string {
   return value.trim().slice(0, maxLen);
 }
 
-export function sanitizeImageDataUrl(value: unknown, maxLen = 350000): string {
-  if (typeof value !== 'string') return '';
-  const clean = value.trim();
-  if (!clean) return '';
-  if (!clean.startsWith('data:image/')) {
-    throw new Error('รูปแบบรูปภาพไม่ถูกต้อง (ต้องขึ้นต้นด้วย data:image/)');
-  }
-  if (clean.length > maxLen) {
-    throw new Error(`ขนาดรูปภาพเกินขีดจำกัด (${Math.round(clean.length / 1024)} KB)`);
-  }
-  return clean;
-}
-
 export function setApiHeaders(req: VercelApiRequest, res: VercelApiResponse): void {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');

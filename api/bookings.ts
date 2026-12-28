@@ -4,7 +4,6 @@ import {
   isValidSafeId,
   readJsonBody,
   rtdbRequest,
-  sanitizeImageDataUrl,
   sanitizeString,
   sendJson,
   setApiHeaders,
@@ -12,6 +11,28 @@ import {
   type VercelApiRequest,
   type VercelApiResponse,
 } from './_rtdb';
+
+const EVIDENCE_NOTICE =
+  'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
+
+function stripEvidenceFields(raw: Record<string, unknown>, id: string): Record<string, unknown> {
+  const {
+    idCardImage: _i1,
+    selfieWithIdImage: _i2,
+    paymentSlipImage: _i3,
+    idCardImg: _i4,
+    selfieImg: _i5,
+    slipImg: _i6,
+    docsTotalKB: _i7,
+    kycReused: _i8,
+    ...rest
+  } = raw;
+  return {
+    ...rest,
+    id,
+    evidenceNotice: EVIDENCE_NOTICE,
+  };
+}
 
 export default async function handler(req: VercelApiRequest, res: VercelApiResponse): Promise<void> {
   setApiHeaders(req, res);
@@ -38,28 +59,21 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       const rawMap = result.data || {};
       const orders = Object.entries(rawMap)
         .filter(([, val]) => val && typeof val === 'object')
-        .map(([key, val]) => ({
-          ...val,
-          id: typeof val.id === 'string' && val.id ? val.id : key,
-        }))
+        .map(([key, val]) =>
+          stripEvidenceFields(val, typeof val.id === 'string' && val.id ? val.id : key),
+        )
         .sort((a, b) =>
           String((b as { createdAt?: unknown }).createdAt || '').localeCompare(
             String((a as { createdAt?: unknown }).createdAt || ''),
           ),
         );
-      const bookings = orders.map((item) => {
-        const rec = item as Record<string, unknown>;
-        return {
-          ...rec,
-          cameraModel: rec.cameraModel ?? rec.cameraName ?? '',
-          socialProfile: rec.socialProfile ?? rec.socialHandle ?? '',
-          duration: rec.duration ?? rec.durationCount ?? 1,
-          deposit: rec.deposit ?? rec.depositAmount ?? 0,
-          idCardImg: rec.idCardImg ?? rec.idCardImage ?? '',
-          selfieImg: rec.selfieImg ?? rec.selfieWithIdImage ?? '',
-          slipImg: rec.slipImg ?? rec.paymentSlipImage ?? '',
-        };
-      });
+      const bookings = orders.map((rec) => ({
+        ...rec,
+        cameraModel: rec.cameraModel ?? rec.cameraName ?? '',
+        socialProfile: rec.socialProfile ?? rec.socialHandle ?? '',
+        duration: rec.duration ?? rec.durationCount ?? 1,
+        deposit: rec.deposit ?? rec.depositAmount ?? 0,
+      }));
       sendJson(res, 200, { ok: true, orders, bookings });
       return;
     } catch (err) {
@@ -156,39 +170,6 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       return;
     }
 
-    const kycReused = rawBooking.kycReused === true;
-    let idCardImage = '';
-    let selfieWithIdImage = '';
-    let paymentSlipImage = '';
-    try {
-      idCardImage = sanitizeImageDataUrl(rawBooking.idCardImage ?? rawBooking.idCardImg);
-      selfieWithIdImage = sanitizeImageDataUrl(
-        rawBooking.selfieWithIdImage ?? rawBooking.selfieImg,
-      );
-      paymentSlipImage = sanitizeImageDataUrl(
-        rawBooking.paymentSlipImage ?? rawBooking.slipImg,
-      );
-    } catch (err) {
-      sendJson(res, 400, {
-        ok: false,
-        error: err instanceof Error ? err.message : 'รูปภาพไม่ถูกต้อง',
-      });
-      return;
-    }
-
-    if (!paymentSlipImage || paymentSlipImage.length < 20) {
-      sendJson(res, 400, { ok: false, error: 'กรุณาแนบสลิปโอนเงินให้ครบถ้วน' });
-      return;
-    }
-    if (!kycReused && (idCardImage.length < 20 || selfieWithIdImage.length < 20)) {
-      sendJson(res, 400, { ok: false, error: 'กรุณาแนบรูปบัตรประชาชนและรูปเซลฟี่คู่บัตรให้ครบถ้วน' });
-      return;
-    }
-    if (idCardImage.length + selfieWithIdImage.length + paymentSlipImage.length > 780000) {
-      sendJson(res, 400, { ok: false, error: 'ขนาดไฟล์รูปทั้ง 3 ใบรวมกันใหญ่เกินกำหนด' });
-      return;
-    }
-
     const nowIso = new Date().toISOString();
     const toSafeInt = (v: unknown, min: number, max: number, fallback: number) => {
       const n = Number(v);
@@ -204,6 +185,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
         ? rawBooking.receiptToken
         : crypto.randomBytes(16).toString('hex');
 
+    // Privacy-minimized booking record: never store ID card, selfie, or slip images on the server
     const savedBooking = {
       id: bookingId,
       customerUid: sanitizeString(rawBooking.customerUid, 128) || `guest_${bookingId}`,
@@ -221,7 +203,7 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       cameraName,
       cameraModel: cameraName,
       socialProfile: socialHandle,
-      pickupSlot,
+      pickupSlot: pickupSlot || `${startIso.replace('T', ' ').slice(0, 16)} → ${endIso.replace('T', ' ').slice(0, 16)}`,
       rentalType,
       dateKey,
       startIso,
@@ -250,11 +232,8 @@ export default async function handler(req: VercelApiRequest, res: VercelApiRespo
       depositIncludedInTotal: true,
       depositPaid: false,
       depositStatus: 'pending_verify',
-      idCardImage,
-      selfieWithIdImage,
-      kycReused,
-      paymentSlipImage,
-      docsTotalKB: Math.round((idCardImage.length + selfieWithIdImage.length + paymentSlipImage.length) / 1024),
+      evidenceChannel: 'line_oa_only',
+      evidenceNotice: EVIDENCE_NOTICE,
       receiptToken,
       status: isBunnyDraftFormat ? 'pending_review' : 'pending',
       pointsEarned: toSafeInt(rawBooking.pointsEarned, 0, 100000, 0),

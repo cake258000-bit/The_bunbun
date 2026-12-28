@@ -1,5 +1,8 @@
 export type RentalType = 'hourly' | 'daily';
 
+export const EVIDENCE_LINE_ONLY_NOTICE =
+  'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
+
 export interface BunnyBookingInput {
   cameraModel: string;
   customerName: string;
@@ -13,63 +16,14 @@ export interface BunnyBookingInput {
   lineOaId?: string;
 }
 
-export interface BunnyBookingFiles {
-  idCard: File;
-  selfieWithId: File;
-  slip: File;
-}
-
 export interface BunnyBookingRecord extends BunnyBookingInput {
   id: string;
   createdAt: string;
   status: 'pending_review' | 'approved';
-  docsTotalKB: number;
-  idCardImg: string;
-  selfieImg: string;
-  slipImg: string;
   source?: 'api' | 'local';
 }
 
 const LOCAL_KEY = 'thebunny_cammy_queue_v2';
-
-function estimateDataUrlBytes(dataUrl: string): number {
-  const b64 = dataUrl.split(',')[1] || '';
-  return Math.round((b64.length * 3) / 4);
-}
-
-async function compressDoc(file: File, targetBytes: number): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const profiles = [
-    { maxSide: 840, quality: 0.5 },
-    { maxSide: 700, quality: 0.4 },
-    { maxSide: 580, quality: 0.32 },
-    { maxSide: 460, quality: 0.25 },
-  ];
-
-  let out = '';
-  try {
-    for (const p of profiles) {
-      const longest = Math.max(bitmap.width, bitmap.height);
-      const scale = Math.min(1, p.maxSide / Math.max(1, longest));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas context unavailable');
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-      out = canvas.toDataURL('image/jpeg', p.quality);
-      if (estimateDataUrlBytes(out) <= targetBytes) break;
-    }
-  } finally {
-    bitmap.close?.();
-  }
-
-  return out;
-}
 
 function readLocal(): BunnyBookingRecord[] {
   try {
@@ -83,12 +37,22 @@ function readLocal(): BunnyBookingRecord[] {
 
 function writeLocal(list: BunnyBookingRecord[]): void {
   try {
-    // Strip heavy/sensitive ID & selfie base64 images before persisting locally
-    const sanitized = list.map((item) => ({
-      ...item,
-      idCardImg: '',
-      selfieImg: '',
-      slipImg: '',
+    // Store only minimal booking metadata (never evidence photos)
+    const sanitized: BunnyBookingRecord[] = list.map((item) => ({
+      id: item.id,
+      cameraModel: item.cameraModel,
+      customerName: item.customerName,
+      phone: item.phone,
+      socialProfile: item.socialProfile,
+      rentalType: item.rentalType,
+      duration: item.duration,
+      pickupSlot: item.pickupSlot,
+      totalPrice: item.totalPrice,
+      deposit: item.deposit,
+      lineOaId: item.lineOaId,
+      createdAt: item.createdAt,
+      status: item.status,
+      source: item.source,
     }));
     localStorage.setItem(LOCAL_KEY, JSON.stringify(sanitized));
   } catch {
@@ -107,18 +71,18 @@ export function buildBunnyLineUrl(input: BunnyBookingInput, note?: string): stri
     `โซเชียล: ${input.socialProfile}`,
     `รับ/ส่ง: ${input.pickupSlot}`,
     `ยอดเช่า: ฿${input.totalPrice} | มัดจำ: ฿${input.deposit}`,
-    'แนบรูป 3 ช่อง (บัตร, เซลฟี่คู่บัตร, สลิป) ในแชทนี้',
+    EVIDENCE_LINE_ONLY_NOTICE,
   ];
   if (note) lines.push(`หมายเหตุ: ${note}`);
   return `https://line.me/R/oaMessage/${encodeURIComponent(oa)}/?${encodeURIComponent(lines.join('\n'))}`;
 }
 
 /**
- * ฝั่งลูกค้า: บีบอัดรูป 3 ช่อง + ส่ง POST /api/bookings + สำรองข้อมูลคิวและลิงก์ LINE อัตโนมัติ
+ * ฝั่งลูกค้า: บันทึกเฉพาะข้อมูลการจอง (ไม่เก็บ/ไม่ส่งรูปหลักฐานผ่านเว็บ) ผ่าน POST /api/bookings
+ * พร้อมลิงก์ LINE @960njzha ให้ลูกค้าส่งรูปหลักฐานในแชทเท่านั้น
  */
 export async function submitBunnyBooking(
   input: BunnyBookingInput,
-  files: BunnyBookingFiles,
 ): Promise<{
   ok: true;
   mode: 'api' | 'local_fallback';
@@ -126,32 +90,20 @@ export async function submitBunnyBooking(
   lineUrl: string;
   warning?: string;
 }> {
-  if (!files.idCard || !files.selfieWithId || !files.slip) {
-    throw new Error('กรุณาแนบรูปให้ครบทั้ง 3 ช่อง');
-  }
-
-  const [idCardImg, selfieImg, slipImg] = await Promise.all([
-    compressDoc(files.idCard, 130_000),
-    compressDoc(files.selfieWithId, 100_000),
-    compressDoc(files.slip, 90_000),
-  ]);
-
-  const docsTotalKB = Math.round(
-    (estimateDataUrlBytes(idCardImg) +
-      estimateDataUrlBytes(selfieImg) +
-      estimateDataUrlBytes(slipImg)) /
-      1024,
-  );
-
   const draft: BunnyBookingRecord = {
-    ...input,
+    cameraModel: input.cameraModel.trim(),
+    customerName: input.customerName.trim(),
+    phone: input.phone.trim(),
+    socialProfile: input.socialProfile.trim(),
+    rentalType: input.rentalType,
+    duration: input.duration,
+    pickupSlot: input.pickupSlot.trim(),
+    totalPrice: input.totalPrice,
+    deposit: input.deposit,
+    lineOaId: input.lineOaId,
     id: `bk_${Date.now().toString(36)}`,
     createdAt: new Date().toISOString(),
     status: 'pending_review',
-    docsTotalKB,
-    idCardImg,
-    selfieImg,
-    slipImg,
     source: 'local',
   };
 
@@ -195,7 +147,7 @@ export async function submitBunnyBooking(
     return {
       ok: true,
       mode: 'local_fallback',
-      booking: { ...draft, idCardImg: '', selfieImg: '', slipImg: '' },
+      booking: draft,
       lineUrl,
       warning:
         err instanceof Error
@@ -233,7 +185,19 @@ export async function loadBunnyAdminBookings(adminKey: string): Promise<BunnyBoo
         ? data.orders
         : [];
     const apiList: BunnyBookingRecord[] = rawList.map((x) => ({
-      ...x,
+      id: x.id,
+      cameraModel: x.cameraModel,
+      customerName: x.customerName,
+      phone: x.phone,
+      socialProfile: x.socialProfile,
+      rentalType: x.rentalType,
+      duration: x.duration,
+      pickupSlot: x.pickupSlot,
+      totalPrice: x.totalPrice,
+      deposit: x.deposit,
+      lineOaId: x.lineOaId,
+      createdAt: x.createdAt,
+      status: x.status,
       source: 'api' as const,
     }));
     return [...apiList, ...localList];
