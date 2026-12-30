@@ -1,4 +1,3 @@
-import { activeFirebaseInfo } from '../firebase/config';
 import {
   BookingApiFallbackError,
   BookingDiagnosticError,
@@ -130,16 +129,6 @@ export class CustomerController {
   private pdpaConsentAccepted = false;
   private isSubmitting = false;
   private step2SubmitError = '';
-  private step2SubmitDiag: {
-    step: string;
-    code: string;
-    message: string;
-    imageSummary: string;
-    projectId: string;
-    databaseId: string;
-    extra?: string;
-    copyText: string;
-  } | null = null;
   private lineFallbackInfo: {
     lineId: string;
     summaryText: string;
@@ -3501,75 +3490,6 @@ export class CustomerController {
     }
   }
 
-  private getStep2MissingItems(): string[] {
-    const missing: string[] = [];
-    const digitsOnly = normalizeThaiPhone(this.phone).replace(/\D/g, '');
-    const guardianDigitsOnly = normalizeThaiPhone(this.guardianPhone).replace(/\D/g, '');
-    if (this.customerName.trim().length < 2) missing.push('ชื่อ-นามสกุลผู้เช่า');
-    if (digitsOnly.length < 8) missing.push('เบอร์โทรติดต่อ (อย่างน้อย 8 หลัก)');
-    if (guardianDigitsOnly.length < 8) missing.push('เบอร์ผู้ปกครอง 1 เบอร์ (อย่างน้อย 8 หลัก)');
-    if (this.handoffMethod === 'shipping' && this.customerAddress.trim().length < 10) {
-      missing.push('ที่อยู่จัดส่งต่างจังหวัด (พร้อมอำเภอ/จังหวัด/รหัสไปรษณีย์)');
-    } else if (this.handoffMethod === 'grab' && this.customerAddress.trim().length < 2) {
-      missing.push('จุดรับ-ส่ง Grab ในโคราช');
-    }
-    if (!this.socialHandle.trim() || !this.facebookHandle.trim()) {
-      missing.push('ชื่อบัญชี Instagram (IG) และ Facebook');
-    }
-    if (
-      !this.damageLiabilityAccepted ||
-      !this.socialVerifiedAccepted ||
-      !this.lineContacted ||
-      !this.rulesAccepted ||
-      !this.pdpaConsentAccepted
-    ) {
-      missing.push('ติ๊กช่องยอมรับข้อตกลงทั้งหมดก่อนออกตั๋ว');
-    }
-    return missing;
-  }
-
-  private setBookingDiagnostic(details: {
-    step: string;
-    code: string;
-    message: string;
-    imageSummary?: string;
-    projectId?: string;
-    databaseId?: string;
-    extra?: string;
-  }): void {
-    const projectId = details.projectId || activeFirebaseInfo.projectId || '(empty)';
-    const databaseId = details.databaseId || activeFirebaseInfo.firestoreDatabaseId || '(default)';
-    const imageSummary =
-      details.imageSummary ||
-      'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
-    const code = details.code || 'unknown';
-    const message = details.message || '(empty error message)';
-    const host = typeof window !== 'undefined' ? window.location.host : '-';
-    const copyLines = [
-      '=== BOOKING ERROR DIAGNOSTIC ===',
-      `เวลา: ${new Date().toISOString()}`,
-      `โดเมน: ${host}`,
-      `Step ที่พัง: ${details.step}`,
-      `error.code: ${code}`,
-      `error.message: ${message}`,
-      `ช่องทางส่งหลักฐาน: ${imageSummary}`,
-      `Firebase projectId: ${projectId}`,
-      `Firebase databaseId: ${databaseId}`,
-      details.extra ? `ข้อมูลเพิ่มเติม: ${details.extra}` : '',
-    ].filter(Boolean);
-    this.step2SubmitDiag = {
-      step: details.step,
-      code,
-      message,
-      imageSummary,
-      projectId,
-      databaseId,
-      extra: details.extra,
-      copyText: copyLines.join('\n'),
-    };
-    this.step2SubmitError = `[${details.step}] ${code}: ${message}`;
-  }
-
   private buildLineFallbackSummary(
     settings: StorePublicSettings,
     cam: CameraItem,
@@ -3614,110 +3534,36 @@ export class CustomerController {
   }
 
   private renderStep2ChecklistBoxHtml(): string {
-    const missingItems = this.getStep2MissingItems();
-    const settings = this.getSettings();
-    const fallbackLineId = (settings.lineId || '@960njzha').trim() || '@960njzha';
-    const fallbackLineUrl = `https://line.me/R/ti/p/${encodeURIComponent(fallbackLineId)}`;
     const lineFb = this.lineFallbackInfo;
-    const diag = this.step2SubmitDiag;
-    const hasAlert = !lineFb && Boolean(diag || this.step2SubmitError);
+    if (!lineFb) return '';
     return `
-      ${
-        lineFb
-          ? `<div id="step2-line-fallback" role="status" class="rounded-2xl border-2 border-[#06C755] bg-emerald-50/95 px-4 py-4 text-xs text-emerald-950 space-y-3 shadow-sm">
-              <div class="flex items-start justify-between gap-2">
-                <div class="space-y-0.5">
-                  <p class="font-bold text-emerald-900 text-sm">ส่งสรุปคิวผ่าน LINE ${escapeHtml(lineFb.lineId)} เพื่อล็อกคิวทันที</p>
-                  <p class="text-[11px] text-emerald-800/90 leading-relaxed">
-                    ระบบรับคิวออนไลน์ขัดข้องชั่วคราว สามารถกดปุ่มด้านล่างเพื่อเปิด LINE @960njzha พร้อมสรุปคิวได้เลยค่ะ (ข้อมูลของคุณยังอยู่ครบ)
-                  </p>
-                </div>
-                <button type="button" data-dismiss-line-fallback="1" class="shrink-0 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
-                  ปิด
-                </button>
-              </div>
-              <pre class="whitespace-pre-wrap rounded-xl border border-emerald-200 bg-white/95 p-3 font-sans text-[11px] leading-relaxed text-emerald-950 select-all break-words">${escapeHtml(lineFb.summaryText)}</pre>
-              <div class="flex flex-wrap items-center gap-2">
-                <a href="${escapeHtml(lineFb.lineMessageUrl)}" target="_blank" rel="noopener noreferrer" data-line-fallback-open="1" class="rounded-full bg-[#06C755] px-4 py-2.5 text-[11px] font-bold text-white shadow-sm hover:bg-[#05b14c] touch-manipulation">
-                  เปิด LINE @960njzha พร้อมสรุปคิว ↗
-                </a>
-                <button type="button" data-copy-line-fallback="1" class="rounded-full bg-emerald-800 px-4 py-2.5 text-[11px] font-semibold text-white hover:bg-emerald-900 touch-manipulation cursor-pointer">
-                  คัดลอกข้อความสรุปคิว
-                </button>
-                <a href="${escapeHtml(lineFb.lineProfileUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-full border border-[#06C755] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#059440] hover:bg-emerald-50">
-                  เปิดแชทร้าน @960njzha ↗
-                </a>
-              </div>
-              <p class="text-[11px] font-semibold text-emerald-900">
-                ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น
-              </p>
-            </div>`
-          : ''
-      }
-      ${
-        hasAlert
-          ? `<div id="step2-submit-alert" role="alert" class="rounded-2xl border-2 border-rose-500 bg-rose-50 px-4 py-3.5 text-xs text-rose-950 space-y-2.5 shadow-sm">
-              <div class="flex items-start justify-between gap-2">
-                <p class="font-bold text-rose-900">⚠️ จองคิวไม่สำเร็จ — กรุณาตรวจสอบรายละเอียดด้านล่าง</p>
-                <button type="button" data-dismiss-booking-error="1" class="shrink-0 rounded-full border border-rose-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer">
-                  ปิด
-                </button>
-              </div>
-              ${
-                diag
-                  ? `<div class="rounded-xl border border-rose-200 bg-white/95 p-3 font-mono text-[11px] leading-relaxed text-rose-950 space-y-1.5 select-all break-words">
-                      <p><span class="font-bold text-rose-700">Step ที่พัง:</span> ${escapeHtml(diag.step)}</p>
-                      <p><span class="font-bold text-rose-700">error.code:</span> <span class="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-900">${escapeHtml(diag.code)}</span></p>
-                      <p><span class="font-bold text-rose-700">error.message:</span> ${escapeHtml(diag.message)}</p>
-                      <p><span class="font-bold text-rose-700">ช่องทางส่งหลักฐาน:</span> ${escapeHtml(diag.imageSummary)}</p>
-                      <p><span class="font-bold text-rose-700">projectId:</span> ${escapeHtml(diag.projectId)}</p>
-                      <p><span class="font-bold text-rose-700">databaseId:</span> ${escapeHtml(diag.databaseId)}</p>
-                      ${
-                        diag.extra
-                          ? `<p class="pt-1 border-t border-rose-100 text-[10px] text-rose-800/90"><span class="font-bold text-rose-700">extra:</span> ${escapeHtml(diag.extra)}</p>`
-                          : ''
-                      }
-                    </div>`
-                  : `<p class="font-medium leading-relaxed break-words select-all">${escapeHtml(this.step2SubmitError)}</p>`
-              }
-              <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-rose-200/80">
-                ${
-                  diag
-                    ? `<button type="button" data-copy-booking-error="1" class="rounded-full bg-rose-700 px-4 py-2 text-[11px] font-semibold text-white hover:bg-rose-800 touch-manipulation cursor-pointer">
-                        คัดลอกรายละเอียด Error
-                      </button>`
-                    : ''
-                }
-                <button type="button" data-fallback-line-booking="1" class="rounded-full bg-[#06C755] px-4 py-2 text-[11px] font-semibold text-white hover:bg-[#05b14c] touch-manipulation cursor-pointer">
-                  คัดลอกข้อมูลส่งให้ร้านทาง LINE
-                </button>
-                <a href="${escapeHtml(fallbackLineUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-full border border-[#06C755] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#059440] hover:bg-emerald-50">
-                  เปิด LINE ${escapeHtml(fallbackLineId)} ↗
-                </a>
-              </div>
-            </div>`
-          : ''
-      }
-      <div class="rounded-xl border ${
-        missingItems.length === 0
-          ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900'
-          : 'border-[#EBCBD6] bg-[#FFF8FA] text-[#5A444E]'
-      } px-3.5 py-2.5 text-[11px] space-y-1">
-        ${
-          missingItems.length === 0
-            ? `<p class="font-semibold text-emerald-800">✓ กรอกข้อมูลและติ๊กยืนยันครบแล้ว กดยืนยันคิวได้เลย (ต้องส่งรูปหลักฐาน บัตรประชาชน, เซลฟี่คู่บัตร, สลิป ใน LINE @960njzha เท่านั้น)</p>`
-            : `<p class="font-semibold text-[#9E2B4D]">สิ่งที่ต้องกรอกให้ครบก่อนกดยืนยัน (${missingItems.length} รายการ):</p>
-               <ul class="space-y-1">${missingItems
-                 .map((m) => {
-                   const target = m.includes('ข้อตกลง')
-                     ? '#all-agreements-section'
-                     : m.includes('แนบ')
-                       ? '#doc-uploads-section'
-                       : '#customer-info-section';
-                   return `<li><button type="button" data-jump-missing="${target}" class="text-left underline decoration-[#B9375E]/50 underline-offset-2 hover:text-[#B9375E] touch-manipulation">• ${escapeHtml(m)}</button></li>`;
-                 })
-                 .join('')}</ul>`
-        }
+      <div id="step2-line-fallback" role="status" class="rounded-2xl border-2 border-[#06C755] bg-emerald-50/95 px-4 py-4 text-xs text-emerald-950 space-y-3 shadow-sm">
+        <div class="flex items-start justify-between gap-2">
+          <div class="space-y-0.5">
+            <p class="font-bold text-emerald-900 text-sm">ส่งสรุปคิวผ่าน LINE ${escapeHtml(lineFb.lineId)} เพื่อล็อกคิวทันที</p>
+            <p class="text-[11px] text-emerald-800/90 leading-relaxed">
+              ระบบรับคิวออนไลน์ขัดข้องชั่วคราว สามารถกดปุ่มด้านล่างเพื่อเปิด LINE @960njzha พร้อมสรุปคิวได้เลยค่ะ (ข้อมูลของคุณยังอยู่ครบ)
+            </p>
+          </div>
+          <button type="button" data-dismiss-line-fallback="1" class="shrink-0 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
+            ปิด
+          </button>
+        </div>
+        <pre class="whitespace-pre-wrap rounded-xl border border-emerald-200 bg-white/95 p-3 font-sans text-[11px] leading-relaxed text-emerald-950 select-all break-words">${escapeHtml(lineFb.summaryText)}</pre>
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="${escapeHtml(lineFb.lineMessageUrl)}" target="_blank" rel="noopener noreferrer" data-line-fallback-open="1" class="rounded-full bg-[#06C755] px-4 py-2.5 text-[11px] font-bold text-white shadow-sm hover:bg-[#05b14c] touch-manipulation">
+            เปิด LINE @960njzha พร้อมสรุปคิว ↗
+          </a>
+          <button type="button" data-copy-line-fallback="1" class="rounded-full bg-emerald-800 px-4 py-2.5 text-[11px] font-semibold text-white hover:bg-emerald-900 touch-manipulation cursor-pointer">
+            คัดลอกข้อความสรุปคิว
+          </button>
+          <a href="${escapeHtml(lineFb.lineProfileUrl)}" target="_blank" rel="noopener noreferrer" class="rounded-full border border-[#06C755] bg-white px-3.5 py-2 text-[11px] font-semibold text-[#059440] hover:bg-emerald-50">
+            เปิดแชทร้าน @960njzha ↗
+          </a>
+        </div>
+        <p class="text-[11px] font-semibold text-emerald-900">
+          ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น
+        </p>
       </div>
     `;
   }
@@ -3732,35 +3578,33 @@ export class CustomerController {
   private validateStep2CustomerInfo(): boolean {
     const digitsOnly = normalizeThaiPhone(this.phone).replace(/\D/g, '');
     const guardianDigitsOnly = normalizeThaiPhone(this.guardianPhone).replace(/\D/g, '');
-    const minAddrLen = this.handoffMethod === 'shipping' ? 10 : this.handoffMethod === 'pickup' ? 0 : 2;
-    if (this.customerName.trim().length < 2 || digitsOnly.length < 8 || this.customerAddress.trim().length < minAddrLen) {
-      const msg =
-        this.handoffMethod === 'shipping'
-          ? 'ส่งขนส่งต่างจังหวัด: กรุณากรอกชื่อผู้รับ เบอร์โทร และที่อยู่จัดส่งพร้อมอำเภอ/จังหวัด/รหัสไปรษณีย์ให้ครบถ้วน'
-          : this.handoffMethod === 'pickup'
-            ? 'กรุณากรอกชื่อ-นามสกุล และเบอร์โทรศัพท์ติดต่อให้ครบถ้วน (อย่างน้อย 8 หลัก)'
-            : 'กรุณากรอกชื่อ เบอร์โทรศัพท์ และจุดรับ-ส่ง Grab ให้ครบถ้วน';
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
-      return false;
+    const missingFields: string[] = [];
+    if (this.customerName.trim().length < 2) {
+      missingFields.push('ชื่อ-นามสกุล');
+    }
+    if (digitsOnly.length < 8) {
+      missingFields.push('เบอร์โทรติดต่อ');
     }
     if (guardianDigitsOnly.length < 8) {
-      const msg = 'กรุณากรอกเบอร์ผู้ปกครอง 1 เบอร์ให้ครบถ้วน (อย่างน้อย 8 หลัก)';
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
-      return false;
+      missingFields.push('เบอร์ผู้ปกครอง 1 เบอร์');
     }
     if (!this.socialHandle.trim() || !this.facebookHandle.trim()) {
-      const msg = 'กรุณากรอกชื่อบัญชีหรือลิงก์ทั้ง Instagram (IG) และ Facebook ให้ครบถ้วน';
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
+      missingFields.push('บัญชี Instagram (IG) และ Facebook');
+    }
+    if (this.handoffMethod === 'shipping' && this.customerAddress.trim().length < 10) {
+      missingFields.push('ที่อยู่จัดส่งต่างจังหวัด (พร้อมอำเภอ/จังหวัด/รหัสไปรษณีย์)');
+    } else if (this.handoffMethod === 'grab' && this.customerAddress.trim().length < 2) {
+      missingFields.push('จุดรับ-ส่ง Grab ในโคราช');
+    }
+    if (missingFields.length > 0) {
+      this.step2SubmitError = '';
       return false;
     }
     this.step2SubmitError = '';
     return true;
   }
 
-  private validateBookingInputs(settings: StorePublicSettings): boolean {
+  private validateBookingInputs(_settings: StorePublicSettings): boolean {
     if (!this.validateStep2CustomerInfo()) {
       return false;
     }
@@ -3771,9 +3615,7 @@ export class CustomerController {
       !this.rulesAccepted ||
       !this.pdpaConsentAccepted
     ) {
-      const msg = `กรุณาติ๊กช่องยอมรับข้อตกลงทั้งหมดก่อนออกตั๋วค่ะ (รวมกฎการเช่า, PDPA และการส่งตั๋วทาง LINE ${settings.lineId})`;
-      this.step2SubmitError = msg;
-      showToast(msg, 'warning');
+      this.step2SubmitError = '';
       return false;
     }
     this.step2SubmitError = '';
@@ -3783,127 +3625,90 @@ export class CustomerController {
   private async submitFinalBookingOrder(settings: StorePublicSettings, triggerBtn?: HTMLButtonElement | null): Promise<void> {
     if (this.isSubmitting) return;
 
-    const STEP1 = 'Step 1: ตรวจสอบข้อมูลการจอง';
-    const STEP3 = 'Step 3: บันทึกข้อมูลการจองผ่าน /api/bookings';
-    const projectId = activeFirebaseInfo.projectId || '(empty)';
-    const databaseId = activeFirebaseInfo.firestoreDatabaseId || '(default)';
-    const evidenceSummary = 'ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น';
-
-    const extractRaw = (err: unknown): { code: string; message: string } => {
-      if (err instanceof BookingDiagnosticError) {
-        return { code: err.code, message: err.rawMessage };
-      }
-      if (err && typeof err === 'object') {
-        const rawCode =
-          'code' in err && (err as { code?: unknown }).code != null
-            ? String((err as { code?: unknown }).code).trim()
-            : '';
-        const code = rawCode || (err instanceof Error ? err.name || 'Error' : 'unknown');
-        const message =
-          err instanceof Error
-            ? (err.message || err.name || String(err)).trim()
-            : String(err).trim();
-        return { code, message: message || '(empty error message)' };
-      }
-      return {
-        code: 'unknown',
-        message: String(err ?? '(unknown error)').trim() || '(empty error message)',
-      };
-    };
-
-    const failStep = (
-      step: string,
-      code: string,
-      message: string,
-      imageSummary?: string,
-      extra?: string,
-      toastText?: string,
-    ) => {
-      this.setBookingDiagnostic({ step, code, message, imageSummary, projectId, databaseId, extra });
-      showToast(toastText || `[${step}] ${code}: ${message}`, 'error', 9000);
+    const showUserMessage = (message: string, scrollTargetId = 'step2-submit-alert') => {
+      this.step2SubmitError = message;
       this.bookingStep = 2;
       this.onStateChange();
       requestAnimationFrame(() => {
-        document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        document.getElementById(scrollTargetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
     };
 
-    this.step2SubmitDiag = null;
+    const getFirstMissingSectionId = (): string => {
+      const digitsOnly = normalizeThaiPhone(this.phone).replace(/\D/g, '');
+      const guardianDigitsOnly = normalizeThaiPhone(this.guardianPhone).replace(/\D/g, '');
+      if (
+        this.customerName.trim().length < 2 ||
+        digitsOnly.length < 8 ||
+        guardianDigitsOnly.length < 8 ||
+        !this.socialHandle.trim() ||
+        !this.facebookHandle.trim() ||
+        (this.handoffMethod === 'shipping' && this.customerAddress.trim().length < 10) ||
+        (this.handoffMethod === 'grab' && this.customerAddress.trim().length < 2)
+      ) {
+        return 'customer-info-section';
+      }
+      if (
+        !this.damageLiabilityAccepted ||
+        !this.socialVerifiedAccepted ||
+        !this.lineContacted ||
+        !this.rulesAccepted ||
+        !this.pdpaConsentAccepted
+      ) {
+        return 'all-agreements-section';
+      }
+      return 'step2-submit-alert';
+    };
+
     this.step2SubmitError = '';
     this.lineFallbackInfo = null;
     this.isSubmitting = true;
     if (triggerBtn) {
       triggerBtn.disabled = true;
-      triggerBtn.textContent = 'Step 1/3 ตรวจสอบข้อมูล...';
+      triggerBtn.textContent = 'กำลังตรวจสอบข้อมูล...';
     }
 
     try {
-      // ── Step 1: ตรวจสอบข้อมูลการจอง ──
-      let cam: CameraItem;
-      let pricing: ReturnType<CustomerController['computePricing']>;
-      try {
-        if (!this.validateStep2CustomerInfo()) {
-          throw new BookingDiagnosticError({
-            step: STEP1,
-            code: 'validation-customer-info',
-            rawMessage: this.step2SubmitError || 'ข้อมูลผู้เช่าไม่ครบถ้วน',
-            imageSummary: evidenceSummary,
-            projectId,
-            databaseId,
-          });
-        }
-        if (!this.validateBookingInputs(settings)) {
-          throw new BookingDiagnosticError({
-            step: STEP1,
-            code: 'validation-booking-inputs',
-            rawMessage: this.step2SubmitError || 'กรุณาติ๊กข้อตกลงให้ครบถ้วน',
-            imageSummary: evidenceSummary,
-            projectId,
-            databaseId,
-          });
-        }
-
-        cam = this.getSelectedCamera();
-        if (cam.isActive === false) {
-          throw new BookingDiagnosticError({
-            step: STEP1,
-            code: 'camera-inactive',
-            rawMessage: `กล้อง ${cam.name} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`,
-            imageSummary: evidenceSummary,
-            projectId,
-            databaseId,
-          });
-        }
-
-        const maxExtraBat = Math.max(0, Math.min(4, cam.batteriesAvailable - 1));
-        if (this.extraBatteries > maxExtraBat) {
-          this.extraBatteries = maxExtraBat;
-        }
-
-        pricing = this.computePricing(cam, this.loyaltySummary, settings);
-        if (pricing.remainingUnitsForRange === 0 || isCameraLockedUntilReturned(cam, this.getSlots())) {
-          throw new BookingDiagnosticError({
-            step: STEP1,
-            code: 'slot-unavailable',
-            rawMessage: 'กล้องหรือช่วงเวลานี้มีผู้จองเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่น',
-            imageSummary: evidenceSummary,
-            projectId,
-            databaseId,
-          });
-        }
-      } catch (err) {
-        if (err instanceof BookingDiagnosticError) {
-          failStep(err.step, err.code, err.rawMessage, err.imageSummary, err.extra);
-        } else {
-          const raw = extractRaw(err);
-          failStep(STEP1, raw.code, raw.message, evidenceSummary);
-        }
+      // ── Step 1: ตรวจสอบข้อมูลการจอง (แสดงข้อความสุภาพ ไม่โชว์ error ทางเทคนิค) ──
+      if (!this.validateBookingInputs(settings)) {
+        const targetId = getFirstMissingSectionId();
+        this.bookingStep = 2;
+        this.onStateChange();
+        requestAnimationFrame(() => {
+          const el = document.getElementById(targetId);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('ring-2', 'ring-[#B9375E]/40');
+            setTimeout(() => el.classList.remove('ring-2', 'ring-[#B9375E]/40'), 1400);
+          }
+        });
         return;
       }
 
-      // ── Step 2 & 3: บันทึกเฉพาะข้อมูลการจองผ่าน /api/bookings (ไม่ส่งรูปหลักฐานบนเว็บ) ──
+      const cam = this.getSelectedCamera();
+      if (cam.isActive === false) {
+        const msg = `กล้อง ${cam.name} ปิดรับคิวหน้าเว็บชั่วคราว กรุณาเลือกรุ่นอื่นค่ะ`;
+        showToast(msg, 'warning');
+        showUserMessage(msg);
+        return;
+      }
+
+      const maxExtraBat = Math.max(0, Math.min(4, cam.batteriesAvailable - 1));
+      if (this.extraBatteries > maxExtraBat) {
+        this.extraBatteries = maxExtraBat;
+      }
+
+      const pricing = this.computePricing(cam, this.loyaltySummary, settings);
+      if (pricing.remainingUnitsForRange === 0 || isCameraLockedUntilReturned(cam, this.getSlots())) {
+        const msg = 'กล้องหรือช่วงเวลานี้มีผู้จองเต็มแล้ว กรุณาเลือกวัน เวลา หรือรุ่นกล้องอื่นค่ะ';
+        showToast(msg, 'warning');
+        showUserMessage(msg);
+        return;
+      }
+
+      // ── Step 2: บันทึกเฉพาะข้อมูลการจองผ่าน /api/bookings (ไม่ส่งรูปหลักฐานบนเว็บ) ──
       if (triggerBtn) {
-        triggerBtn.textContent = 'Step 2/3 & 3/3 บันทึกข้อมูลการจอง...';
+        triggerBtn.textContent = 'กำลังบันทึกคิว...';
       }
       try {
         const effectiveAddress =
@@ -3940,9 +3745,9 @@ export class CustomerController {
             reuseSavedKyc: false,
             paymentSlipImage: '',
           },
-          (label) => {
+          () => {
             if (triggerBtn) {
-              triggerBtn.textContent = label;
+              triggerBtn.textContent = 'กำลังบันทึกคิว...';
             }
           },
         );
@@ -3976,7 +3781,6 @@ export class CustomerController {
         this.promoInput = '';
         this.loyaltySummary = null;
         this.step2SubmitError = '';
-        this.step2SubmitDiag = null;
         this.lineFallbackInfo = null;
         if (receipt.createdSlot) {
           this.onOptimisticSlotAdded?.(receipt.createdSlot);
@@ -3988,48 +3792,8 @@ export class CustomerController {
           9000,
         );
       } catch (err) {
-        if (err instanceof BookingApiFallbackError) {
-          // Clear any red Firestore error banner when LINE fallback takes over
-          this.step2SubmitDiag = null;
-          this.step2SubmitError = '';
-          this.lineFallbackInfo = this.buildLineFallbackSummary(
-            { ...settings, lineId: err.lineId || settings.lineId || '@960njzha' },
-            cam,
-            pricing,
-            err.reason,
-            err.bookingId,
-          );
-          showToast(
-            `ส่งคิวผ่านระบบไม่สำเร็จ — เปิดปุ่มสำรองส่งสรุปคิวไป LINE ${this.lineFallbackInfo.lineId} ให้แล้วค่ะ`,
-            'warning',
-            8000,
-          );
-          return;
-        }
-        const rawErrCheck = extractRaw(err);
-        const lowerErr = `${rawErrCheck.code} ${rawErrCheck.message}`.toLowerCase();
-        if (
-          lowerErr.includes('permission-denied') ||
-          lowerErr.includes('permission_denied') ||
-          lowerErr.includes('missing or insufficient permissions')
-        ) {
-          this.step2SubmitDiag = null;
-          this.step2SubmitError = '';
-          this.lineFallbackInfo = this.buildLineFallbackSummary(
-            { ...settings, lineId: settings.lineId || '@960njzha' },
-            cam,
-            pricing,
-            rawErrCheck.message,
-            `bk_${Date.now().toString(36)}`,
-          );
-          showToast(
-            `เปิดปุ่มสำรองส่งสรุปคิวไป LINE ${this.lineFallbackInfo.lineId} ให้แล้วค่ะ`,
-            'warning',
-            8000,
-          );
-          return;
-        }
         if (err instanceof BookingDiagnosticError) {
+          // User-facing validation/slot message only — never expose internal IDs or error codes
           if (
             err.code === 'kyc-not-verified' ||
             err.rawMessage.includes('ไม่พบสถานะยืนยันบัตรเดิม') ||
@@ -4038,17 +3802,32 @@ export class CustomerController {
             this.phoneKycVerified = false;
             this.overrideSavedKyc = true;
           }
-          failStep(
-            err.step,
-            err.code,
-            err.rawMessage,
-            err.imageSummary || evidenceSummary,
-            err.extra,
-            `[${err.step}] ${err.code}: ${err.rawMessage}`,
-          );
-        } else {
-          failStep(STEP3, rawErrCheck.code, rawErrCheck.message, evidenceSummary);
+          showToast(err.rawMessage, 'warning', 7000);
+          showUserMessage(err.rawMessage);
+          return;
         }
+        // Any API/network/permission error falls back seamlessly to LINE @960njzha (no scary technical box)
+        this.step2SubmitError = '';
+        const refId =
+          err instanceof BookingApiFallbackError && err.bookingId
+            ? err.bookingId
+            : `bk_${Date.now().toString(36)}`;
+        const lineId =
+          err instanceof BookingApiFallbackError && err.lineId
+            ? err.lineId
+            : settings.lineId || '@960njzha';
+        this.lineFallbackInfo = this.buildLineFallbackSummary(
+          { ...settings, lineId },
+          cam,
+          pricing,
+          'fallback_line',
+          refId,
+        );
+        showToast(
+          `ส่งคิวผ่านระบบไม่สำเร็จ — เปิดปุ่มส่งสรุปคิวไป LINE ${this.lineFallbackInfo.lineId} ให้แล้วค่ะ`,
+          'warning',
+          8000,
+        );
       }
     } finally {
       this.isSubmitting = false;
@@ -4059,10 +3838,6 @@ export class CustomerController {
       if (this.lineFallbackInfo) {
         requestAnimationFrame(() => {
           document.getElementById('step2-line-fallback')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
-      } else if (this.step2SubmitDiag || this.step2SubmitError) {
-        requestAnimationFrame(() => {
-          document.getElementById('step2-submit-alert')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
       }
     }
@@ -4957,17 +4732,8 @@ export class CustomerController {
         }
         const dismissBtn = (ev.target as HTMLElement | null)?.closest('[data-dismiss-booking-error]') as HTMLElement | null;
         if (dismissBtn) {
-          this.step2SubmitDiag = null;
           this.step2SubmitError = '';
           this.refreshStep2ChecklistDom(root);
-          return;
-        }
-        const copyErrBtn = (ev.target as HTMLElement | null)?.closest('[data-copy-booking-error]') as HTMLElement | null;
-        if (copyErrBtn) {
-          const textToCopy = this.step2SubmitDiag?.copyText || this.step2SubmitError;
-          if (textToCopy) {
-            void copySafe(textToCopy, 'คัดลอกรายละเอียด Error แล้ว ส่งให้ร้านตรวจสอบได้เลยค่ะ');
-          }
           return;
         }
         const lineBtn = (ev.target as HTMLElement | null)?.closest('[data-fallback-line-booking]') as HTMLElement | null;
@@ -4987,11 +4753,6 @@ export class CustomerController {
             `ที่อยู่/หมายเหตุ: ${this.customerAddress || '-'}`,
             `ยอดรวม: ${formatTHB(pricingNow.totalPrice)} (รวมมัดจำ ${formatTHB(pricingNow.depositFee)})`,
             '⚠️ ต้องส่งรูปหลักฐาน (บัตรประชาชน, เซลฟี่คู่บัตร, สลิป) ใน LINE @960njzha เท่านั้น',
-            this.step2SubmitDiag
-              ? `\n${this.step2SubmitDiag.copyText}`
-              : this.step2SubmitError
-                ? `หมายเหตุระบบ: ${this.step2SubmitError}`
-                : '',
           ].filter(Boolean);
           void copySafe(
             msgLines.join('\n'),

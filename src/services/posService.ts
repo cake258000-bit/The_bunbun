@@ -1523,9 +1523,7 @@ export class BookingDiagnosticError extends Error {
   readonly extra?: string;
 
   constructor(details: BookingErrorDetails) {
-    super(
-      `[${details.step}] code=${details.code} | message=${details.rawMessage} | projectId=${details.projectId} | databaseId=${details.databaseId} | images=${details.imageSummary}${details.extra ? ` | extra=${details.extra}` : ''}`,
-    );
+    super(details.rawMessage || 'กรุณาตรวจสอบข้อมูลการจองอีกครั้งค่ะ');
     this.name = 'BookingDiagnosticError';
     this.step = details.step;
     this.code = details.code;
