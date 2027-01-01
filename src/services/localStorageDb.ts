@@ -23,7 +23,7 @@ import {
 import { isLegacyPlaceholderCameraImage, upgradeLegacyDefaultDailyPackages } from '../ui/helpers';
 
 const INDIVIDUAL_IMG_MIGRATION_KEY = 'bunny_individual_cam_imgs_v2';
-const NEW_ARRIVAL_MIGRATION_KEY = 'bunny_new_cams_v4_iphones_no_ixy25';
+const NEW_ARRIVAL_MIGRATION_KEY = 'bunny_new_cams_v5_iphone_rates';
 const NEW_ARRIVAL_CAMERA_IDS = [
   'cam_canon_ixy_digital_500',
   'cam_canon_ixus_160_gray',
@@ -251,6 +251,19 @@ export function readCamerasDb(): CameraItem[] {
         const def = DEFAULT_CAMERAS.find((d) => d.id === item.id);
         if (def) {
           parsed[i] = { ...item, name: def.name, description: def.description, specs: def.specs };
+          migrated = true;
+        }
+      } else if ((item.id === 'cam_iphone_xr_white' || item.id === 'cam_iphone_7_rosegold') && item.hourlyRate === 67) {
+        const def = DEFAULT_CAMERAS.find((d) => d.id === item.id);
+        if (def) {
+          parsed[i] = {
+            ...item,
+            hourlyRate: def.hourlyRate,
+            dailyRate: def.dailyRate,
+            hourlyPackages: def.hourlyPackages ? { ...def.hourlyPackages } : item.hourlyPackages,
+            dailyPackages: def.dailyPackages ? { ...def.dailyPackages } : item.dailyPackages,
+            toneNote: def.toneNote,
+          };
           migrated = true;
         }
       }

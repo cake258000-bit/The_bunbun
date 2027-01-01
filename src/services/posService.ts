@@ -305,6 +305,10 @@ function normalizeCameraFromCloud(raw: Partial<CameraItem> & { id: string }): Ca
     raw.id === 'cam_canon_ixus_160_gray' && rawName.trim() === 'Canon IXUS 160 (เทาเข้ม)';
   const useUpdatedLabel = isLegacy115BlackLabel || isLegacy160GrayLabel;
 
+  const isLegacyPhoneRate =
+    (raw.id === 'cam_iphone_xr_white' || raw.id === 'cam_iphone_7_rosegold') &&
+    Number(raw.hourlyRate) === 67;
+
   return {
     id: raw.id,
     name: clampStr(useUpdatedLabel && def ? def.name : rawName, BLUEPRINT_LIMITS.nameMax),
@@ -318,15 +322,18 @@ function normalizeCameraFromCloud(raw: Partial<CameraItem> & { id: string }): Ca
       useUpdatedLabel && def ? def.specs : raw.specs || def?.specs || '-',
       BLUEPRINT_LIMITS.specsMax,
     ),
-    toneNote: clampStr(raw.toneNote ?? def?.toneNote ?? '', BLUEPRINT_LIMITS.toneNoteMax),
+    toneNote: clampStr(
+      (isLegacyPhoneRate && def ? def.toneNote : raw.toneNote ?? def?.toneNote) ?? '',
+      BLUEPRINT_LIMITS.toneNoteMax,
+    ),
     blemishNote: clampStr(raw.blemishNote || '', BLUEPRINT_LIMITS.blemishNoteMax),
     toneImages: Array.isArray(raw.toneImages) ? raw.toneImages.slice(0, BLUEPRINT_LIMITS.toneImagesMaxCount) : [],
     realCameraImages: sanitizeRealCameraImages(raw.realCameraImages),
     imageUrl: resolvedImageUrl,
-    hourlyRate: Math.max(1, Math.min(50000, Number(raw.hourlyRate ?? def?.hourlyRate ?? 100))),
-    dailyRate: Math.max(1, Math.min(200000, Number(raw.dailyRate ?? def?.dailyRate ?? 270))),
-    hourlyPackages: sanitizePackageMap(raw.hourlyPackages) ?? def?.hourlyPackages,
-    dailyPackages: sanitizePackageMap(raw.dailyPackages) ?? def?.dailyPackages,
+    hourlyRate: isLegacyPhoneRate && def ? def.hourlyRate : Math.max(1, Math.min(50000, Number(raw.hourlyRate ?? def?.hourlyRate ?? 100))),
+    dailyRate: isLegacyPhoneRate && def ? def.dailyRate : Math.max(1, Math.min(200000, Number(raw.dailyRate ?? def?.dailyRate ?? 270))),
+    hourlyPackages: isLegacyPhoneRate && def ? def.hourlyPackages : sanitizePackageMap(raw.hourlyPackages) ?? def?.hourlyPackages,
+    dailyPackages: isLegacyPhoneRate && def ? def.dailyPackages : sanitizePackageMap(raw.dailyPackages) ?? def?.dailyPackages,
     depositAmount: Math.max(0, Math.min(200000, Number(raw.depositAmount ?? def?.depositAmount ?? 100))),
     totalUnits,
     availableUnits,

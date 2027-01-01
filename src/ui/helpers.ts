@@ -51,17 +51,23 @@ export const IXY430F_DAILY_PACKAGES: Record<string, number> = {
 };
 
 export const PHONE_HOURLY_PACKAGES: Record<string, number> = {
-  '1': 67,
-  '2': 134,
-  '3': 264,
-  '4': 352,
-  '5': 440,
-  '6': 528,
-  '7': 616,
+  '1': 49,
+  '2': 79,
+  '3': 89,
+  '4': 100,
+  '5': 130,
+  '6': 150,
+  '7': 180,
 };
 
 export const PHONE_DAILY_PACKAGES: Record<string, number> = {
   '1': 189,
+  '2': 229,
+  '3': 299,
+  '4': 350,
+  '5': 389,
+  '6': 399,
+  '7': 450,
 };
 
 export const HOURLY_PACKAGE_DURATIONS = [3, 4, 5, 6, 7];

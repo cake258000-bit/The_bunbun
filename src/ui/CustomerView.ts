@@ -11,13 +11,17 @@ import {
   lookupLoyaltyPublicByPhone,
   normalizeThaiPhone,
   PICKUP_MAP_IMAGE_PATH,
-  POSTER_IMAGE_PATH,
   STORE_MAP_URL,
   subscribeBookingUnitPhotosPublic,
   updateReceiptHandoffCustomer,
   uploadReceiptConditionPhotoCustomer,
   validatePromoCodePublic,
 } from '../services/posService';
+import {
+  downloadPosterDataUrl,
+  generatePricePosterSheets,
+  type GeneratedPosterSheet,
+} from '../services/pricePosterGenerator';
 import type {
   BookingUnitPhotos,
   CameraCategory,
@@ -108,6 +112,11 @@ export class CustomerController {
   private activeToneImgIdx = 0;
   private handoffModalOpen = false;
   private pricePosterModalOpen = false;
+  private posterSheets: GeneratedPosterSheet[] = [];
+  private posterSheetsLoading = false;
+  private posterSheetsError = '';
+  private posterSheetsSignature = '';
+  private posterActiveTab: 'all' | 1 | 2 = 'all';
   private pickupMapModalOpen = false;
   private qrZoomModalOpen = false;
   private previewPhotoUrl: string | null = null;
@@ -956,6 +965,13 @@ export class CustomerController {
                   <p class="text-[11px] text-[#6E5660]">ระบบคำนวณเวลาคืนและเช็กคิวว่างให้อัตโนมัติค่ะ</p>
                 </div>
               </div>
+              ${
+                selectedCam.blemishNote?.trim()
+                  ? `<div class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 leading-snug">
+                      ตำหนิตัวกล้อง: ${escapeHtml(selectedCam.blemishNote.trim())}
+                    </div>`
+                  : ''
+              }
 
               <!-- Rental Type Toggle -->
               <div class="space-y-1.5">
@@ -966,7 +982,7 @@ export class CustomerController {
                       ? 'bg-[#B9375E] text-white shadow-sm'
                       : 'text-[#6E5660] hover:text-[#23191E]'
                   }">
-                    รายชั่วโมง (3–7 ชม.)
+                    รายชั่วโมง (${getCameraHourlyDurations(selectedCam)[0]}–${getCameraHourlyDurations(selectedCam)[getCameraHourlyDurations(selectedCam).length - 1]} ชม.)
                   </button>
                   <button type="button" data-rental-type="daily" class="rounded-lg py-2.5 text-xs font-semibold transition-colors ${
                     this.rentalType === 'daily'
@@ -1800,7 +1816,7 @@ export class CustomerController {
               <div class="grid grid-cols-3 gap-4 pt-5 border-t border-[#EBCBD6] text-xs">
                 <div>
                   <p class="text-[#6E5660]">เรทเริ่มต้นรายชม. / รายวัน</p>
-                  <p class="mt-1 font-display text-sm sm:text-base font-bold text-[#B9375E] tabular-nums">฿67/ชม. (iPhone) · ฿100/3 ชม. (IXUS)</p>
+                  <p class="mt-1 font-display text-sm sm:text-base font-bold text-[#B9375E] tabular-nums">฿49/ชม. (iPhone) · ฿100/3 ชม. (IXUS)</p>
                 </div>
                 <div>
                   <p class="text-[#6E5660]">โปรเช่าเกิน 2 วัน</p>
@@ -1899,22 +1915,34 @@ export class CustomerController {
             </div>
 
             ${(() => {
-              const selectedIs430F = selectedCam.id === 'cam_canon_ixy_430f' || selectedCam.name.toLowerCase().includes('430');
-              const hourlyRows: [number, number, number][] = [
-                [3, 100, 155],
-                [4, 120, 169],
-                [5, 150, 179],
-                [6, 180, 215],
-                [7, 200, 250],
+              const is430fCam = (c: CameraItem) =>
+                c.id === 'cam_canon_ixy_430f' || c.name.toLowerCase().includes('430');
+              const isPhoneCam = (c: CameraItem) =>
+                c.brand.toLowerCase() === 'apple' || c.name.toLowerCase().includes('iphone');
+              const activeStock = cameras.filter((c) => c.isActive !== false);
+              const ixy430fCams = activeStock.filter((c) => is430fCam(c));
+              const phoneCams = activeStock.filter((c) => isPhoneCam(c));
+              const stdCams = activeStock.filter((c) => !is430fCam(c) && !isPhoneCam(c));
+
+              const selectedIs430F = is430fCam(selectedCam);
+              const selectedIsPhone = isPhoneCam(selectedCam);
+              const hourlyRows: [number, number | null, number | null, number][] = [
+                [1, null, null, 49],
+                [2, null, null, 79],
+                [3, 100, 155, 89],
+                [4, 120, 169, 100],
+                [5, 150, 179, 130],
+                [6, 180, 215, 150],
+                [7, 200, 250, 180],
               ];
-              const dailyRows: [number, number, number, string][] = [
-                [1, 270, 350, '+1 แต้มสมาชิก'],
-                [2, 390, 470, '+1 แต้ม · เช่ารีเฟลกซ์ฟรี'],
-                [3, 490, 600, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
-                [4, 570, 650, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
-                [5, 650, 700, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
-                [6, 700, 750, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
-                [7, 750, 800, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
+              const dailyRows: [number, number, number, number, string][] = [
+                [1, 270, 350, 189, '+1 แต้มสมาชิก'],
+                [2, 390, 470, 229, '+1 แต้ม · เช่ารีเฟลกซ์ฟรี'],
+                [3, 490, 600, 299, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
+                [4, 570, 650, 350, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
+                [5, 650, 700, 389, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
+                [6, 700, 750, 399, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
+                [7, 750, 800, 450, 'เช่ารีเฟลกซ์ฟรี + แถมพวงกุญแจสุ่ม'],
               ];
               return `
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
@@ -1923,55 +1951,81 @@ export class CustomerController {
                     <div class="flex items-center justify-between px-4 py-3 border-b border-[#F2DCE4] bg-white">
                       <div>
                         <p class="font-display text-sm font-bold text-[#23191E]">ตารางเช่ารายชั่วโมง</p>
-                        <p class="text-[11px] text-[#6E5660]">ถ่ายคาเฟ่ / อีเวนต์ 3–7 ชั่วโมง</p>
+                        <p class="text-[11px] text-[#6E5660]">iPhone 1–7 ชม. · กล้อง Canon 3–7 ชม.</p>
                       </div>
                       <span class="text-[11px] font-semibold text-[#B9375E]">กดราคาเพื่อจอง</span>
                     </div>
                     <div class="overflow-x-auto flex-1">
                       <table class="w-full text-left border-collapse tabular-nums">
                         <thead>
-                          <tr class="border-b border-[#F2DCE4] text-[11px] text-[#6E5660]">
-                            <th class="py-2.5 px-4 font-semibold">ระยะเวลา</th>
-                            <th class="py-2.5 px-3 font-semibold text-center">IXUS / A-Series<br /><span class="font-normal text-[10px]">(14 รุ่นมาตรฐาน)</span></th>
-                            <th class="py-2.5 px-3 font-semibold text-center text-[#9E2B4D]">Canon IXY 430F<br /><span class="font-normal text-[10px]">(สีชมพู)</span></th>
+                          <tr class="border-b border-[#F2DCE4] text-[10px] sm:text-[11px] text-[#6E5660]">
+                            <th class="py-2.5 px-2.5 font-semibold">เวลา</th>
+                            <th class="py-2.5 px-1.5 font-semibold text-center">IXUS / A<br /><span class="font-normal text-[9px]">(${stdCams.length} รุ่น)</span></th>
+                            <th class="py-2.5 px-1.5 font-semibold text-center text-[#9E2B4D]">430F<br /><span class="font-normal text-[9px]">(${ixy430fCams.length} รุ่น)</span></th>
+                            <th class="py-2.5 px-1.5 font-semibold text-center text-sky-800">iPhone<br /><span class="font-normal text-[9px]">(${phoneCams.length} รุ่น)</span></th>
                           </tr>
                         </thead>
                         <tbody class="divide-y divide-[#F2DCE4] bg-white">
                           ${hourlyRows
-                            .map(([hrs, stdPrice, ixyPrice]) => {
-                              const activeStd = this.rentalType === 'hourly' && this.durationCount === hrs && !selectedIs430F;
+                            .map(([hrs, stdPrice, ixyPrice, phonePrice]) => {
+                              const activeStd =
+                                this.rentalType === 'hourly' && this.durationCount === hrs && !selectedIs430F && !selectedIsPhone;
                               const activeIxy = this.rentalType === 'hourly' && this.durationCount === hrs && selectedIs430F;
+                              const activePhone = this.rentalType === 'hourly' && this.durationCount === hrs && selectedIsPhone;
                               return `
                                 <tr class="hover:bg-[#FFF8FA]/60 transition-colors">
-                                  <td class="py-2.5 px-4 font-semibold text-[#23191E] whitespace-nowrap">${hrs} ชม.</td>
-                                  <td class="py-2 px-2 text-center">
-                                    <button
-                                      type="button"
-                                      data-quick-book-rate="hourly"
-                                      data-rate-tier="ixus"
-                                      data-rate-duration="${hrs}"
-                                      class="w-full rounded-lg border px-3 py-1.5 font-bold transition-colors whitespace-nowrap ${
-                                        activeStd
-                                          ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
-                                          : 'border-[#DFB9C7] bg-[#FFF8FA] text-[#23191E] hover:border-[#B9375E] hover:bg-[#B9375E] hover:text-white'
-                                      }"
-                                    >
-                                      ฿${stdPrice} · จอง
-                                    </button>
+                                  <td class="py-2 px-2.5 font-semibold text-[#23191E] whitespace-nowrap">${hrs} ชม.</td>
+                                  <td class="py-1.5 px-1.5 text-center">
+                                    ${
+                                      stdPrice === null
+                                        ? `<span class="text-[#C7B0BA]">—</span>`
+                                        : `<button
+                                            type="button"
+                                            data-quick-book-rate="hourly"
+                                            data-rate-tier="ixus"
+                                            data-rate-duration="${hrs}"
+                                            class="w-full rounded-lg border px-2 py-1.5 font-bold transition-colors whitespace-nowrap ${
+                                              activeStd
+                                                ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
+                                                : 'border-[#DFB9C7] bg-[#FFF8FA] text-[#23191E] hover:border-[#B9375E] hover:bg-[#B9375E] hover:text-white'
+                                            }"
+                                          >
+                                            ฿${stdPrice}
+                                          </button>`
+                                    }
                                   </td>
-                                  <td class="py-2 px-2 text-center">
+                                  <td class="py-1.5 px-1.5 text-center">
+                                    ${
+                                      ixyPrice === null
+                                        ? `<span class="text-[#C7B0BA]">—</span>`
+                                        : `<button
+                                            type="button"
+                                            data-quick-book-rate="hourly"
+                                            data-rate-tier="ixy430f"
+                                            data-rate-duration="${hrs}"
+                                            class="w-full rounded-lg border px-2 py-1.5 font-bold transition-colors whitespace-nowrap ${
+                                              activeIxy
+                                                ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
+                                                : 'border-[#EBCBD6] bg-white text-[#9E2B4D] hover:border-[#B9375E] hover:bg-[#B9375E] hover:text-white'
+                                            }"
+                                          >
+                                            ฿${ixyPrice}
+                                          </button>`
+                                    }
+                                  </td>
+                                  <td class="py-1.5 px-1.5 text-center">
                                     <button
                                       type="button"
                                       data-quick-book-rate="hourly"
-                                      data-rate-tier="ixy430f"
+                                      data-rate-tier="iphone"
                                       data-rate-duration="${hrs}"
-                                      class="w-full rounded-lg border px-3 py-1.5 font-bold transition-colors whitespace-nowrap ${
-                                        activeIxy
-                                          ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
-                                          : 'border-[#EBCBD6] bg-white text-[#9E2B4D] hover:border-[#B9375E] hover:bg-[#B9375E] hover:text-white'
+                                      class="w-full rounded-lg border px-2 py-1.5 font-bold transition-colors whitespace-nowrap ${
+                                        activePhone
+                                          ? 'border-sky-700 bg-sky-700 text-white shadow-sm'
+                                          : 'border-sky-200 bg-sky-50 text-sky-900 hover:border-sky-600 hover:bg-sky-700 hover:text-white'
                                       }"
                                     >
-                                      ฿${ixyPrice} · จอง
+                                      ฿${phonePrice}
                                     </button>
                                   </td>
                                 </tr>
@@ -1995,52 +2049,70 @@ export class CustomerController {
                     <div class="overflow-x-auto flex-1">
                       <table class="w-full text-left border-collapse tabular-nums">
                         <thead>
-                          <tr class="border-b border-[#F2DCE4] text-[11px] text-[#6E5660]">
-                            <th class="py-2.5 px-4 font-semibold">จำนวนวัน</th>
-                            <th class="py-2.5 px-2.5 font-semibold text-center">IXUS / A-Series<br /><span class="font-normal text-[10px]">(14 รุ่นมาตรฐาน)</span></th>
-                            <th class="py-2.5 px-2.5 font-semibold text-center text-[#9E2B4D]">Canon IXY 430F<br /><span class="font-normal text-[10px]">(สีชมพู)</span></th>
-                            <th class="py-2.5 px-3 font-semibold hidden sm:table-cell">สิทธิพิเศษ &amp; ของแถม</th>
+                          <tr class="border-b border-[#F2DCE4] text-[10px] sm:text-[11px] text-[#6E5660]">
+                            <th class="py-2.5 px-2.5 font-semibold">วัน</th>
+                            <th class="py-2.5 px-1.5 font-semibold text-center">IXUS / A<br /><span class="font-normal text-[9px]">(${stdCams.length} รุ่น)</span></th>
+                            <th class="py-2.5 px-1.5 font-semibold text-center text-[#9E2B4D]">430F<br /><span class="font-normal text-[9px]">(${ixy430fCams.length} รุ่น)</span></th>
+                            <th class="py-2.5 px-1.5 font-semibold text-center text-sky-800">iPhone<br /><span class="font-normal text-[9px]">(${phoneCams.length} รุ่น)</span></th>
+                            <th class="py-2.5 px-2.5 font-semibold hidden sm:table-cell">สิทธิพิเศษ</th>
                           </tr>
                         </thead>
                         <tbody class="divide-y divide-[#F2DCE4] bg-white">
                           ${dailyRows
-                            .map(([days, stdPrice, ixyPrice, perk]) => {
-                              const activeStd = this.rentalType === 'daily' && this.durationCount === days && !selectedIs430F;
+                            .map(([days, stdPrice, ixyPrice, phonePrice, perk]) => {
+                              const activeStd =
+                                this.rentalType === 'daily' && this.durationCount === days && !selectedIs430F && !selectedIsPhone;
                               const activeIxy = this.rentalType === 'daily' && this.durationCount === days && selectedIs430F;
+                              const activePhone = this.rentalType === 'daily' && this.durationCount === days && selectedIsPhone;
                               return `
                                 <tr class="hover:bg-[#FFF8FA]/60 transition-colors">
-                                  <td class="py-2 px-4 font-semibold text-[#23191E] whitespace-nowrap">${days} วัน</td>
-                                  <td class="py-1.5 px-2 text-center">
+                                  <td class="py-2 px-2.5 font-semibold text-[#23191E] whitespace-nowrap">${days} วัน</td>
+                                  <td class="py-1.5 px-1.5 text-center">
                                     <button
                                       type="button"
                                       data-quick-book-rate="daily"
                                       data-rate-tier="ixus"
                                       data-rate-duration="${days}"
-                                      class="w-full rounded-lg border px-3 py-1.5 font-bold transition-colors whitespace-nowrap ${
+                                      class="w-full rounded-lg border px-2 py-1.5 font-bold transition-colors whitespace-nowrap ${
                                         activeStd
                                           ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
                                           : 'border-[#DFB9C7] bg-[#FFF8FA] text-[#23191E] hover:border-[#B9375E] hover:bg-[#B9375E] hover:text-white'
                                       }"
                                     >
-                                      ฿${stdPrice} · จอง
+                                      ฿${stdPrice}
                                     </button>
                                   </td>
-                                  <td class="py-1.5 px-2 text-center">
+                                  <td class="py-1.5 px-1.5 text-center">
                                     <button
                                       type="button"
                                       data-quick-book-rate="daily"
                                       data-rate-tier="ixy430f"
                                       data-rate-duration="${days}"
-                                      class="w-full rounded-lg border px-3 py-1.5 font-bold transition-colors whitespace-nowrap ${
+                                      class="w-full rounded-lg border px-2 py-1.5 font-bold transition-colors whitespace-nowrap ${
                                         activeIxy
                                           ? 'border-[#B9375E] bg-[#B9375E] text-white shadow-sm'
                                           : 'border-[#EBCBD6] bg-white text-[#9E2B4D] hover:border-[#B9375E] hover:bg-[#B9375E] hover:text-white'
                                       }"
                                     >
-                                      ฿${ixyPrice} · จอง
+                                      ฿${ixyPrice}
                                     </button>
                                   </td>
-                                  <td class="py-2 px-3 text-[11px] hidden sm:table-cell ${days > 2 ? 'font-semibold text-emerald-700' : 'text-[#5A444E]'}">
+                                  <td class="py-1.5 px-1.5 text-center">
+                                    <button
+                                      type="button"
+                                      data-quick-book-rate="daily"
+                                      data-rate-tier="iphone"
+                                      data-rate-duration="${days}"
+                                      class="w-full rounded-lg border px-2 py-1.5 font-bold transition-colors whitespace-nowrap ${
+                                        activePhone
+                                          ? 'border-sky-700 bg-sky-700 text-white shadow-sm'
+                                          : 'border-sky-200 bg-sky-50 text-sky-900 hover:border-sky-600 hover:bg-sky-700 hover:text-white'
+                                      }"
+                                    >
+                                      ฿${phonePrice}
+                                    </button>
+                                  </td>
+                                  <td class="py-2 px-2.5 text-[11px] hidden sm:table-cell ${days > 2 ? 'font-semibold text-emerald-700' : 'text-[#5A444E]'}">
                                     ${escapeHtml(perk)}
                                   </td>
                                 </tr>
@@ -2052,18 +2124,67 @@ export class CustomerController {
                     </div>
                   </div>
                 </div>
+
+                <!-- Live Current Cameras Grouped by Price Tier -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div class="rounded-2xl border border-[#DFB9C7] bg-[#FFF8FA] p-3 space-y-2 md:col-span-2">
+                    <p class="font-semibold text-[#23191E]">รุ่นกล้องปัจจุบันในกลุ่ม IXUS / A-Series (${stdCams.length} รุ่น · 3 ชม. ฿100 / 1 วัน ฿270)</p>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${stdCams
+                        .map(
+                          (c) => `
+                            <button type="button" data-select-cam="${escapeHtml(c.id)}" class="flex items-center gap-1.5 rounded-xl border border-[#EBCBD6] bg-white px-2 py-1 hover:border-[#B9375E] transition-colors">
+                              <span class="h-6 w-8 rounded overflow-hidden bg-[#FAF2F5] shrink-0 flex items-center justify-center">
+                                ${renderCameraImageOrBlank(c, { hint: '', imgClass: 'h-full w-full object-contain' })}
+                              </span>
+                              <span class="text-[10px] sm:text-[11px] font-medium text-[#23191E] whitespace-nowrap">${escapeHtml(c.name.replace(/^Canon\s+/i, ''))}</span>
+                            </button>
+                          `,
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  <div class="space-y-3">
+                    <div class="rounded-2xl border border-[#EBCBD6] bg-[#FFF5F8] p-3 space-y-2">
+                      <p class="font-semibold text-[#9E2B4D]">Canon IXY 430F (3 ชม. ฿155 / 1 วัน ฿350)</p>
+                      <div class="flex flex-wrap gap-1.5">
+                        ${ixy430fCams
+                          .map(
+                            (c) => `
+                              <button type="button" data-select-cam="${escapeHtml(c.id)}" class="flex items-center gap-1.5 rounded-xl border border-[#DFB9C7] bg-white px-2 py-1 hover:border-[#B9375E] transition-colors">
+                                <span class="h-6 w-8 rounded overflow-hidden bg-[#FAF2F5] shrink-0 flex items-center justify-center">
+                                  ${renderCameraImageOrBlank(c, { hint: '', imgClass: 'h-full w-full object-contain' })}
+                                </span>
+                                <span class="text-[10px] sm:text-[11px] font-medium text-[#9E2B4D] whitespace-nowrap">${escapeHtml(c.name)}</span>
+                              </button>
+                            `,
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+
+                    <div class="rounded-2xl border border-sky-200 bg-sky-50/70 p-3 space-y-2">
+                      <p class="font-semibold text-sky-900">กล้องโทรศัพท์ iPhone (1 ชม. ฿49 · 1 วัน ฿189 · 7 วัน ฿450)</p>
+                      <div class="flex flex-wrap gap-1.5">
+                        ${phoneCams
+                          .map(
+                            (c) => `
+                              <button type="button" data-select-cam="${escapeHtml(c.id)}" class="flex items-center gap-1.5 rounded-xl border border-sky-200 bg-white px-2 py-1 hover:border-sky-600 transition-colors">
+                                <span class="h-6 w-8 rounded overflow-hidden bg-[#FAF2F5] shrink-0 flex items-center justify-center">
+                                  ${renderCameraImageOrBlank(c, { hint: '', imgClass: 'h-full w-full object-contain' })}
+                                </span>
+                                <span class="text-[10px] sm:text-[11px] font-medium text-sky-950 whitespace-nowrap">${escapeHtml(c.name)}</span>
+                              </button>
+                            `,
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               `;
             })()}
-
-            <div class="rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="space-y-0.5">
-                <p class="font-semibold text-[#9E2B4D]">เช่ากล้องโทรศัพท์ (iPhone XR ขาว · iPhone 7 โรสโกลด์)</p>
-                <p class="text-[#5A444E] tabular-nums">1 ชม. <strong>฿67</strong> · 2 ชม. <strong>฿134</strong> · 3 ชม. ขึ้นไป <strong>ชม.ละ ฿88</strong> · รายวัน <strong>฿189 / วัน</strong></p>
-              </div>
-              <button type="button" data-select-cam="cam_iphone_xr_white" class="rounded-full border border-[#B9375E] bg-white px-3.5 py-1.5 text-[11px] font-semibold text-[#9E2B4D] hover:bg-[#B9375E] hover:text-white transition-colors whitespace-nowrap shrink-0">
-                เลือกเช่า iPhone →
-              </button>
-            </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center rounded-2xl border border-[#F2DCE4] bg-[#FFFDFD] p-4 text-xs">
               <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-4 divide-y sm:divide-y-0 sm:divide-x divide-[#F2DCE4]">
@@ -2342,7 +2463,7 @@ export class CustomerController {
                   <p class="hidden sm:block text-[11px] text-[#9E2B4D] font-medium leading-snug line-clamp-1">${escapeHtml(cam.toneNote || 'โทนผิวสวยเปิดแฟลชละมุน')}</p>
                   ${
                     cam.blemishNote?.trim()
-                      ? `<p class="hidden sm:block text-[10px] font-bold text-[#23191E] leading-snug line-clamp-1">ตำหนิ: ${escapeHtml(cam.blemishNote.trim())}</p>`
+                      ? `<p class="rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold text-red-600 leading-snug line-clamp-2">ตำหนิ: ${escapeHtml(cam.blemishNote.trim())}</p>`
                       : ''
                   }
 
@@ -2804,7 +2925,7 @@ export class CustomerController {
 
       ${this.renderToneModal(cameras, settings)}
       ${this.renderTicketAndHandoffModal(cameras, settings)}
-      ${this.renderPricePosterModal()}
+      ${this.renderPricePosterModal(cameras)}
       ${this.renderPickupMapModal(settings)}
       ${this.renderQrZoomModal(settings)}
       ${this.renderPhotoPreviewModal()}
@@ -2855,21 +2976,239 @@ export class CustomerController {
     `;
   }
 
-  private renderPricePosterModal(): string {
+  private getPosterSignature(cameras: CameraItem[], settings: StorePublicSettings): string {
+    const activePart = cameras
+      .filter((c) => c.isActive !== false)
+      .map((c) => {
+        const hp = c.hourlyPackages ? JSON.stringify(c.hourlyPackages) : '';
+        const dp = c.dailyPackages ? JSON.stringify(c.dailyPackages) : '';
+        return `${c.id}:${c.name}:${c.brand}:${c.imageUrl.slice(-24)}:${c.hourlyRate}:${c.dailyRate}:${hp}:${dp}`;
+      })
+      .join('|');
+    return `${activePart}#${settings.lineId || ''}#${settings.igHandle || ''}`;
+  }
+
+  private async ensurePosterSheets(
+    cameras: CameraItem[],
+    settings: StorePublicSettings,
+    force = false,
+  ): Promise<void> {
+    const sig = this.getPosterSignature(cameras, settings);
+    if (!force && this.posterSheets.length > 0 && this.posterSheetsSignature === sig) {
+      return;
+    }
+    if (this.posterSheetsLoading) return;
+
+    this.posterSheetsLoading = true;
+    this.posterSheetsError = '';
+    this.onStateChange();
+
+    try {
+      const sheets = await generatePricePosterSheets(cameras, settings);
+      this.posterSheets = sheets;
+      this.posterSheetsSignature = sig;
+      if (sheets.length === 1 && this.posterActiveTab === 2) {
+        this.posterActiveTab = 1;
+      }
+    } catch {
+      this.posterSheetsError = 'จัดทำรูปตารางราคาไม่สำเร็จ กรุณาลองกดสร้างรูปใหม่อีกครั้งค่ะ';
+    } finally {
+      this.posterSheetsLoading = false;
+      this.onStateChange();
+    }
+  }
+
+  private renderPricePosterModal(cameras: CameraItem[]): string {
     if (!this.pricePosterModalOpen) return '';
+    const is430fCam = (c: CameraItem) =>
+      c.id === 'cam_canon_ixy_430f' || c.name.toLowerCase().includes('430');
+    const isPhoneCam = (c: CameraItem) =>
+      c.brand.toLowerCase() === 'apple' || c.name.toLowerCase().includes('iphone');
+    const activeCams = cameras.filter((c) => c.isActive !== false);
+    const stdCams = activeCams.filter((c) => !is430fCam(c) && !isPhoneCam(c));
+    const ixy430fCams = activeCams.filter((c) => is430fCam(c));
+    const phoneCams = activeCams.filter((c) => isPhoneCam(c));
+
+    const visibleSheets =
+      this.posterActiveTab === 'all'
+        ? this.posterSheets
+        : this.posterSheets.filter((s) => s.sheetNumber === this.posterActiveTab);
+
     return `
       <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#23191E]/80 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-        <div class="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-3xl border border-[#EBCBD6] bg-white p-4 sm:p-6 my-4 space-y-4 shadow-2xl">
-          <div class="flex items-start justify-between gap-3 border-b border-[#F2DCE4] pb-3">
+        <div class="w-full max-w-4xl max-h-[92dvh] overflow-y-auto rounded-3xl border border-[#EBCBD6] bg-gradient-to-b from-[#FFF9FB] to-[#FCEEF3] p-4 sm:p-6 my-4 space-y-4 shadow-2xl">
+          <div class="flex items-start justify-between gap-3 border-b border-[#EBCBD6] pb-3">
             <div>
-              <p class="text-xs font-semibold text-[#9E2B4D]">thebunny cammy · Official Rate Card</p>
-              <h3 class="font-display text-base sm:text-lg font-semibold text-[#23191E]">ตารางราคาเช่ากล้องทั้งหมด (รายชั่วโมง &amp; รายวัน)</h3>
+              <p class="text-xs font-semibold text-[#9E2B4D]">thebunny cammy · รูปตารางราคาอัปเดตตามสต็อกจริง</p>
+              <h3 class="font-display text-base sm:text-xl font-semibold text-[#23191E]">ตารางราคาเช่ากล้องทั้งหมด (${activeCams.length} รุ่นปัจจุบัน · ${this.posterSheets.length > 1 ? '2 แผ่น' : 'พร้อมบันทึกรูป'})</h3>
             </div>
-            <button type="button" id="close-price-poster-btn" class="min-h-[40px] rounded-full border border-[#DFB9C7] px-4 py-1.5 text-xs font-medium text-[#6E5660] hover:text-[#23191E]">ปิด</button>
+            <button type="button" id="close-price-poster-btn" class="min-h-[40px] rounded-full border border-[#DFB9C7] bg-white px-4 py-1.5 text-xs font-medium text-[#6E5660] hover:text-[#23191E] shrink-0">ปิด</button>
           </div>
-          <div class="overflow-hidden rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA]">
-            <img src="${POSTER_IMAGE_PATH}" alt="ตารางราคาเช่ากล้อง thebunny cammy" class="w-full max-h-[72dvh] object-contain mx-auto" />
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#EBCBD6] bg-white p-1">
+              <button
+                type="button"
+                data-poster-tab="all"
+                class="rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${this.posterActiveTab === 'all' ? 'bg-[#D63372] text-white' : 'text-[#6E5660] hover:text-[#23191E]'}"
+              >
+                ${this.posterSheets.length > 1 ? 'ดูทั้ง 2 แผ่น' : 'ดูทั้งหมด'}
+              </button>
+              ${this.posterSheets
+                .map(
+                  (s) => `
+                    <button
+                      type="button"
+                      data-poster-tab="${s.sheetNumber}"
+                      class="rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${this.posterActiveTab === s.sheetNumber ? 'bg-[#D63372] text-white' : 'text-[#6E5660] hover:text-[#23191E]'}"
+                    >
+                      แผ่นที่ ${s.sheetNumber}
+                    </button>
+                  `,
+                )
+                .join('')}
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-regenerate-posters="1"
+                ${this.posterSheetsLoading ? 'disabled' : ''}
+                class="rounded-full border border-[#DFB9C7] bg-white px-3.5 py-2 text-xs font-semibold text-[#6E5660] hover:border-[#B9375E] hover:text-[#9E2B4D] disabled:opacity-50"
+              >
+                สร้างรูปใหม่
+              </button>
+              ${
+                this.posterSheets.length > 1
+                  ? `
+                    <button
+                      type="button"
+                      data-download-all-posters="1"
+                      ${this.posterSheetsLoading ? 'disabled' : ''}
+                      class="rounded-full bg-[#D63372] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#B9375E] disabled:opacity-50"
+                    >
+                      บันทึกทั้ง 2 แผ่น (PNG)
+                    </button>
+                  `
+                  : ''
+              }
+            </div>
           </div>
+
+          ${
+            this.posterSheetsLoading
+              ? `
+                <div class="rounded-2xl border border-[#EBCBD6] bg-white py-14 px-4 text-center space-y-3">
+                  <div class="mx-auto h-9 w-9 rounded-full border-4 border-[#FCE4EE] border-t-[#D63372] animate-spin"></div>
+                  <p class="text-sm font-semibold text-[#9E2B4D]">กำลังจัดทำรูปตารางราคา 2 แผ่น...</p>
+                  <p class="text-xs text-[#6E5660]">ดึงรูปและราคาจริงของกล้องทั้ง ${activeCams.length} รุ่นปัจจุบัน</p>
+                </div>
+              `
+              : this.posterSheetsError
+                ? `
+                  <div class="rounded-2xl border border-red-200 bg-red-50 py-10 px-4 text-center space-y-3">
+                    <p class="text-sm font-semibold text-red-700">${escapeHtml(this.posterSheetsError)}</p>
+                    <button type="button" data-regenerate-posters="1" class="rounded-full bg-[#D63372] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B9375E]">ลองสร้างรูปใหม่</button>
+                  </div>
+                `
+                : visibleSheets.length > 0
+                  ? `
+                    <div class="grid grid-cols-1 ${this.posterActiveTab === 'all' && visibleSheets.length > 1 ? 'md:grid-cols-2' : 'max-w-xl mx-auto'} gap-4">
+                      ${visibleSheets
+                        .map(
+                          (sheet) => `
+                            <div class="rounded-2xl border border-[#EBCBD6] bg-white p-2.5 sm:p-3 space-y-2.5 shadow-sm">
+                              <div class="flex items-center justify-between gap-2 px-1">
+                                <span class="text-xs font-bold text-[#9E2B4D] truncate">${escapeHtml(sheet.title)}</span>
+                                <span class="shrink-0 rounded-full bg-[#FCE4EE] px-2.5 py-0.5 text-[10px] font-bold text-[#D63372]">${sheet.sheetNumber}/${sheet.totalSheets}</span>
+                              </div>
+                              <div class="overflow-hidden rounded-xl border border-[#F2DCE4] bg-[#FFF0F6]">
+                                <img
+                                  src="${sheet.dataUrl}"
+                                  alt="${escapeHtml(sheet.title)}"
+                                  class="w-full h-auto block select-auto"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                data-download-poster="${sheet.sheetNumber}"
+                                class="w-full rounded-full bg-[#D63372] py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#B9375E] transition-colors"
+                              >
+                                บันทึกรูปแผ่นที่ ${sheet.sheetNumber} (PNG)
+                              </button>
+                            </div>
+                          `,
+                        )
+                        .join('')}
+                    </div>
+                    <p class="text-center text-[11px] text-[#6E5660]">
+                      บนมือถือ iPhone / Safari สามารถกดค้างที่รูปภาพเพื่อบันทึกลงแอปรูปภาพได้เช่นกันค่ะ
+                    </p>
+                  `
+                  : `
+                    <div class="rounded-2xl border border-[#EBCBD6] bg-white py-10 px-4 text-center space-y-2">
+                      <p class="text-xs text-[#6E5660]">ยังไม่มีรูปโปสเตอร์ กดปุ่มด้านล่างเพื่อจัดทำรูปตารางราคาจากสต็อกปัจจุบัน</p>
+                      <button type="button" data-regenerate-posters="1" class="rounded-full bg-[#D63372] px-4 py-2 text-xs font-semibold text-white">สร้างรูปตารางราคา</button>
+                    </div>
+                  `
+          }
+
+          <details class="rounded-2xl border border-[#EBCBD6] bg-white/90 overflow-hidden">
+            <summary class="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold text-[#9E2B4D] hover:bg-[#FFF5F8]">
+              ดูตารางราคาแบบข้อความเร็ว ๆ (${activeCams.length} รุ่น · IXUS/A ${stdCams.length}, 430F ${ixy430fCams.length}, iPhone ${phoneCams.length})
+            </summary>
+            <div class="p-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs tabular-nums">
+              <div class="rounded-xl border border-[#EBCBD6] bg-white overflow-hidden">
+                <div class="bg-[#B9375E] text-white px-3 py-1.5 font-display text-[11px] font-bold">เรทรายชั่วโมง</div>
+                <table class="w-full text-center border-collapse">
+                  <thead>
+                    <tr class="border-b border-[#F2DCE4] bg-[#FFF8FA] text-[10px] text-[#6E5660]">
+                      <th class="py-1 px-2 text-left">เวลา</th>
+                      <th class="py-1 px-2">IXUS / A</th>
+                      <th class="py-1 px-2 text-[#9E2B4D]">IXY 430F</th>
+                      <th class="py-1 px-2 text-sky-900">iPhone</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#F2DCE4]">
+                    <tr><td class="py-1 px-2 text-left font-semibold">1 ชม.</td><td class="text-[#C7B0BA]">—</td><td class="text-[#C7B0BA]">—</td><td class="font-bold text-sky-900">฿49</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">2 ชม.</td><td class="text-[#C7B0BA]">—</td><td class="text-[#C7B0BA]">—</td><td class="font-bold text-sky-900">฿79</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">3 ชม.</td><td class="font-bold">฿100</td><td class="font-bold text-[#9E2B4D]">฿155</td><td class="font-bold text-sky-900">฿89</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">4 ชม.</td><td class="font-bold">฿120</td><td class="font-bold text-[#9E2B4D]">฿169</td><td class="font-bold text-sky-900">฿100</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">5 ชม.</td><td class="font-bold">฿150</td><td class="font-bold text-[#9E2B4D]">฿179</td><td class="font-bold text-sky-900">฿130</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">6 ชม.</td><td class="font-bold">฿180</td><td class="font-bold text-[#9E2B4D]">฿215</td><td class="font-bold text-sky-900">฿150</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">7 ชม.</td><td class="font-bold">฿200</td><td class="font-bold text-[#9E2B4D]">฿250</td><td class="font-bold text-sky-900">฿180</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="rounded-xl border border-[#EBCBD6] bg-white overflow-hidden">
+                <div class="bg-[#23191E] text-white px-3 py-1.5 font-display text-[11px] font-bold">เรทรายวัน (1–7 วัน)</div>
+                <table class="w-full text-center border-collapse">
+                  <thead>
+                    <tr class="border-b border-[#F2DCE4] bg-[#FFF8FA] text-[10px] text-[#6E5660]">
+                      <th class="py-1 px-2 text-left">จำนวนวัน</th>
+                      <th class="py-1 px-2">IXUS / A</th>
+                      <th class="py-1 px-2 text-[#9E2B4D]">IXY 430F</th>
+                      <th class="py-1 px-2 text-sky-900">iPhone</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#F2DCE4]">
+                    <tr><td class="py-1 px-2 text-left font-semibold">1 วัน</td><td class="font-bold">฿270</td><td class="font-bold text-[#9E2B4D]">฿350</td><td class="font-bold text-sky-900">฿189</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">2 วัน</td><td class="font-bold">฿390</td><td class="font-bold text-[#9E2B4D]">฿470</td><td class="font-bold text-sky-900">฿229</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">3 วัน</td><td class="font-bold">฿490</td><td class="font-bold text-[#9E2B4D]">฿600</td><td class="font-bold text-sky-900">฿299</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">4 วัน</td><td class="font-bold">฿570</td><td class="font-bold text-[#9E2B4D]">฿650</td><td class="font-bold text-sky-900">฿350</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">5 วัน</td><td class="font-bold">฿650</td><td class="font-bold text-[#9E2B4D]">฿700</td><td class="font-bold text-sky-900">฿389</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">6 วัน</td><td class="font-bold">฿700</td><td class="font-bold text-[#9E2B4D]">฿750</td><td class="font-bold text-sky-900">฿399</td></tr>
+                    <tr><td class="py-1 px-2 text-left font-semibold">7 วัน</td><td class="font-bold">฿750</td><td class="font-bold text-[#9E2B4D]">฿800</td><td class="font-bold text-sky-900">฿450</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <p class="rounded-xl bg-white/80 border border-[#EBCBD6] px-3 py-2 text-[11px] text-[#5A444E] text-center">
+            มัดจำกล้อง ฿100 (คืนเมื่อส่งครบ) · เช่า 2 วันขึ้นไปเช่ารีเฟลกซ์ฟรี · เกิน 2 วันแถมพวงกุญแจสุ่ม · ส่งต่างจังหวัด +฿85
+          </p>
         </div>
       </div>
     `;
@@ -2974,9 +3313,9 @@ export class CustomerController {
             </div>
             ${
               cam.blemishNote?.trim()
-                ? `<div>
-                    <p class="font-bold text-[#23191E]">ตำหนิตัวกล้อง</p>
-                    <p class="font-bold text-[#23191E] leading-relaxed mt-0.5">${escapeHtml(cam.blemishNote.trim())}</p>
+                ? `<div class="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5">
+                    <p class="font-bold text-red-600">ตำหนิตัวกล้อง</p>
+                    <p class="font-bold text-red-600 leading-relaxed mt-0.5">${escapeHtml(cam.blemishNote.trim())}</p>
                   </div>`
                 : ''
             }
@@ -4078,13 +4417,37 @@ export class CustomerController {
             }
             this.selectedCameraId = ixyCam.id;
           }
+        } else if (tier === 'iphone') {
+          const currentCam = this.getSelectedCamera();
+          const currentIsPhone =
+            currentCam.brand.toLowerCase() === 'apple' || currentCam.name.toLowerCase().includes('iphone');
+          if (!currentIsPhone || !this.selectedCameraId || currentCam.isActive === false) {
+            const phoneCams = cameras.filter(
+              (c) => c.isActive !== false && (c.brand.toLowerCase() === 'apple' || c.name.toLowerCase().includes('iphone')),
+            );
+            const firstFreePhone =
+              phoneCams.find((c) => {
+                if (isCameraLockedUntilReturned(c, slotsList)) return false;
+                return Boolean(this.findFirstAvailableStartForDuration(c, this.dateKey, this.rentalType, dur, slotsList));
+              }) || phoneCams[0];
+            if (firstFreePhone) {
+              this.selectedCameraId = firstFreePhone.id;
+            }
+          }
         } else {
           const currentCam = this.getSelectedCamera();
           const currentIs430F =
             currentCam.id === 'cam_canon_ixy_430f' || currentCam.name.toLowerCase().includes('430');
-          if (currentIs430F || !this.selectedCameraId || currentCam.isActive === false) {
+          const currentIsPhone =
+            currentCam.brand.toLowerCase() === 'apple' || currentCam.name.toLowerCase().includes('iphone');
+          if (currentIs430F || currentIsPhone || !this.selectedCameraId || currentCam.isActive === false) {
             const stdCams = cameras.filter(
-              (c) => c.isActive !== false && c.id !== 'cam_canon_ixy_430f' && !c.name.toLowerCase().includes('430'),
+              (c) =>
+                c.isActive !== false &&
+                c.id !== 'cam_canon_ixy_430f' &&
+                !c.name.toLowerCase().includes('430') &&
+                c.brand.toLowerCase() !== 'apple' &&
+                !c.name.toLowerCase().includes('iphone'),
             );
             const firstFreeStd =
               stdCams.find((c) => {
@@ -4230,12 +4593,51 @@ export class CustomerController {
       btn.addEventListener('click', () => {
         this.pricePosterModalOpen = true;
         this.onStateChange();
+        void this.ensurePosterSheets(cameras, settings);
       });
     });
 
     root.querySelector('#close-price-poster-btn')?.addEventListener('click', () => {
       this.pricePosterModalOpen = false;
       this.onStateChange();
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-poster-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.posterTab;
+        if (raw === '1') this.posterActiveTab = 1;
+        else if (raw === '2') this.posterActiveTab = 2;
+        else this.posterActiveTab = 'all';
+        this.onStateChange();
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-regenerate-posters]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void this.ensurePosterSheets(cameras, settings, true);
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-download-poster]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const num = Number(btn.dataset.downloadPoster);
+        const sheet = this.posterSheets.find((s) => s.sheetNumber === num);
+        if (!sheet) return;
+        downloadPosterDataUrl(sheet.dataUrl, sheet.filename);
+        showToast(`บันทึกรูปตารางราคาแผ่นที่ ${sheet.sheetNumber} เรียบร้อยค่ะ`, 'success');
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>('[data-download-all-posters]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (this.posterSheets.length === 0) return;
+        this.posterSheets.forEach((sheet, idx) => {
+          window.setTimeout(() => {
+            downloadPosterDataUrl(sheet.dataUrl, sheet.filename);
+          }, idx * 280);
+        });
+        showToast(`กำลังบันทึกรูปตารางราคาทั้ง ${this.posterSheets.length} แผ่นค่ะ`, 'success');
+      });
     });
 
     // Pickup map modal
