@@ -23,6 +23,15 @@ import {
 import { isLegacyPlaceholderCameraImage, upgradeLegacyDefaultDailyPackages } from '../ui/helpers';
 
 const INDIVIDUAL_IMG_MIGRATION_KEY = 'bunny_individual_cam_imgs_v2';
+const NEW_ARRIVAL_MIGRATION_KEY = 'bunny_new_cams_v4_iphones_no_ixy25';
+const NEW_ARRIVAL_CAMERA_IDS = [
+  'cam_canon_ixy_digital_500',
+  'cam_canon_ixus_160_gray',
+  'cam_canon_a2300_is_white',
+  'cam_iphone_xr_white',
+  'cam_iphone_7_rosegold',
+] as const;
+const REMOVED_CAMERA_IDS = new Set(['cam_canon_ixy_25_is']);
 const LEGACY_WRONG_MAP_URL_PART = 'k6BPnhK1JED1MDhF7';
 
 export function sanitizeStoreMapUrl(rawUrl?: string): string {
@@ -213,6 +222,48 @@ export function readCamerasDb(): CameraItem[] {
       }
       return upgraded;
     });
+
+  if (rawGetItem(NEW_ARRIVAL_MIGRATION_KEY) !== '1') {
+    const existingIds = new Set(parsed.map((c) => c.id));
+    for (const newId of NEW_ARRIVAL_CAMERA_IDS) {
+      if (!existingIds.has(newId)) {
+        const def = DEFAULT_CAMERAS.find((d) => d.id === newId);
+        if (def) {
+          parsed.push({
+            ...def,
+            toneImages: def.toneImages ? [...def.toneImages] : [],
+            hourlyPackages: def.hourlyPackages ? { ...def.hourlyPackages } : undefined,
+            dailyPackages: def.dailyPackages ? { ...def.dailyPackages } : undefined,
+          });
+          migrated = true;
+        }
+      }
+    }
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i];
+      if (item.id === 'cam_canon_ixus_115_hs_black' && item.name === 'Canon IXUS 115 HS (ดำ)') {
+        const def = DEFAULT_CAMERAS.find((d) => d.id === item.id);
+        if (def) {
+          parsed[i] = { ...item, name: def.name, description: def.description, specs: def.specs };
+          migrated = true;
+        }
+      } else if (item.id === 'cam_canon_ixus_160_gray' && item.name === 'Canon IXUS 160 (เทาเข้ม)') {
+        const def = DEFAULT_CAMERAS.find((d) => d.id === item.id);
+        if (def) {
+          parsed[i] = { ...item, name: def.name, description: def.description, specs: def.specs };
+          migrated = true;
+        }
+      }
+    }
+    const beforeLen = parsed.length;
+    const filtered = parsed.filter((item) => !REMOVED_CAMERA_IDS.has(item.id));
+    if (filtered.length !== beforeLen) {
+      parsed.length = 0;
+      parsed.push(...filtered);
+      migrated = true;
+    }
+    rawSetItem(NEW_ARRIVAL_MIGRATION_KEY, '1');
+  }
 
   if (migrated) {
     writeJson(LS_KEYS.CAMERAS, parsed);

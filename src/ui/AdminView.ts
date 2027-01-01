@@ -5011,7 +5011,7 @@ export class AdminController {
       try {
         await syncPosterCatalogAdmin();
         await this.onRefreshPublicData?.({ cameras: true });
-        showToast('ซิงก์กล้องทั้งหมด (13 รุ่นแยกแพ็กคู่ครบทุกตัว) และตารางราคาเรียบร้อยแล้ว', 'success');
+        showToast('ซิงก์กล้องทั้งหมด (17 รุ่น ครบทุกตัวรวมรุ่นเข้าใหม่และ iPhone) และตารางราคาเรียบร้อยแล้ว', 'success');
       } catch (err) {
         showToast(formatFriendlyError(err, 'ซิงก์รายการกล้องไม่สำเร็จ'), 'error');
       }

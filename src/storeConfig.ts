@@ -12,9 +12,8 @@ import reflexDefaultImg from './assets/images/reflex_light_reflector_17969466494
 import storeGroupCamerasImg from './assets/images/real_hero_12cams.jpg';
 import camA2400IsImg from './assets/images/real_studio_a2400_is.jpg';
 import camIxy430fImg from './assets/images/real_studio_ixy_430f.jpg';
-import camIxy25IsImg from './assets/images/real_studio_ixy_25_is.jpg';
 import camIxus115BlueImg from './assets/images/real_studio_ixus_115_blue.jpg';
-import camIxus115BlackImg from './assets/images/real_studio_ixus_115_black.jpg';
+import camIxus115BlackImg from './assets/images/real_studio_ixus_115_darkgray.jpg';
 import camIxus80PinkImg from './assets/images/real_studio_ixus_80_pink.jpg';
 import camIxus80BlueImg from './assets/images/real_studio_ixus_80_blue.jpg';
 import camIxus900TiImg from './assets/images/real_studio_ixus_900_ti.jpg';
@@ -23,10 +22,17 @@ import camIxus970IsImg from './assets/images/real_studio_ixus_970_is.jpg';
 import camIxus950IsImg from './assets/images/real_studio_ixus_950_is.jpg';
 import camA495Img from './assets/images/real_studio_a495.jpg';
 import camIxus470fImg from './assets/images/real_studio_ixus_470_f.jpg';
+import camIxy500SilverImg from './assets/images/real_studio_ixy_500_silver.jpg';
+import camIxus160GrayImg from './assets/images/real_studio_ixus_160_gray.jpg';
+import camA2300IsWhiteImg from './assets/images/real_studio_a2300_is_white.jpg';
+import camIphoneXrWhiteImg from './assets/images/real_studio_iphone_xr_white.jpg';
+import camIphone7RoseGoldImg from './assets/images/real_studio_iphone_7_rosegold.jpg';
 import {
   IXUS_HOURLY_PACKAGES,
   IXY430F_DAILY_PACKAGES,
   IXY_HOURLY_PACKAGES,
+  PHONE_DAILY_PACKAGES,
+  PHONE_HOURLY_PACKAGES,
   STANDARD_DAILY_PACKAGES,
 } from './ui/helpers';
 
@@ -149,30 +155,6 @@ export const DEFAULT_CAMERAS: CameraItem[] = [
     isActive: true,
   },
   {
-    id: 'cam_canon_ixy_25_is',
-    name: 'Canon IXY 25 IS',
-    brand: 'Canon',
-    category: 'Retro Film-Look',
-    description:
-      'กล้อง CCD ยอดฮิตบอดี้เงินมินิมอล ให้โทนฟิล์มยุค 2000s สวยละมุน ถ่ายคนเปิดแฟลชผิวสวยไม่ติดเหลือง',
-    specs: '10.0MP CCD · 3x Optical Zoom · Canon IXY Lens · Built-in Flash',
-    toneNote: 'โทน CCD ฟิล์มนุ่มนวล สีสดใสสไตล์ Y2K (3 ชม. ฿100 / 1 วัน ฿270)',
-    toneImages: [],
-    realCameraImages: [],
-    imageUrl: camIxy25IsImg,
-    hourlyRate: 100,
-    dailyRate: 270,
-    hourlyPackages: { ...IXUS_HOURLY_PACKAGES },
-    dailyPackages: { ...STANDARD_DAILY_PACKAGES },
-    depositAmount: 100,
-    totalUnits: 1,
-    availableUnits: 1,
-    batteriesTotal: 2,
-    batteriesAvailable: 2,
-    lowBatteryThreshold: 1,
-    isActive: true,
-  },
-  {
     id: 'cam_canon_ixus_115_hs_blue',
     name: 'Canon IXUS 115 HS (น้ำเงิน)',
     brand: 'Canon',
@@ -198,12 +180,12 @@ export const DEFAULT_CAMERAS: CameraItem[] = [
   },
   {
     id: 'cam_canon_ixus_115_hs_black',
-    name: 'Canon IXUS 115 HS (ดำ)',
+    name: 'Canon IXUS 115 HS (เทาเข้ม)',
     brand: 'Canon',
     category: 'Compact Vlog',
     description:
-      'บอดี้สีดำเท่คลาสสิก ซีรีส์ HS ถ่ายแสงน้อยและเปิดแฟลชผิวเนียนคม พกง่ายในกระเป๋าเล็ก',
-    specs: '12.1MP HS System · Black Body · 4x Zoom · Full HD Video · Flash',
+      'บอดี้สีเทาเข้มเท่คลาสสิก ซีรีส์ HS ถ่ายแสงน้อยและเปิดแฟลชผิวเนียนคม พกง่ายในกระเป๋าเล็ก',
+    specs: '12.1MP HS System · Dark Gray Body · 4x Zoom · Full HD Video · Flash',
     toneNote: 'โทนคลีนใส ถ่ายกลางคืนแสงน้อยเนียนคม (3 ชม. ฿100 / 1 วัน ฿270)',
     toneImages: [],
     realCameraImages: [],
@@ -410,6 +392,126 @@ export const DEFAULT_CAMERAS: CameraItem[] = [
     batteriesTotal: 2,
     batteriesAvailable: 2,
     lowBatteryThreshold: 1,
+    isActive: true,
+  },
+  {
+    id: 'cam_canon_ixy_digital_500',
+    name: 'Canon IXY DIGITAL 500',
+    brand: 'Canon',
+    category: 'Retro Film-Look',
+    description:
+      'บอดี้เงินคลาสสิก (PowerShot S500 / IXY DIGITAL 500) กล้อง CCD ยุค 2000s ตัวฮิต ถ่ายเปิดแฟลชผิวสวยเนียนละมุน ให้โทนฟิล์มวินเทจมีเอกลักษณ์ พร้อมช่องมองภาพออปติคอล',
+    specs: '5.0MP CCD · Silver Body · 3x Optical Zoom (7.4–22.2mm) · Viewfinder · Built-in Flash',
+    toneNote: 'โทนฟิล์ม CCD คลาสสิกผิวละมุน ถ่ายเปิดแฟลชสวยสไตล์ IXUS (3 ชม. ฿100 / 1 วัน ฿270)',
+    toneImages: [],
+    realCameraImages: [],
+    imageUrl: camIxy500SilverImg,
+    hourlyRate: 100,
+    dailyRate: 270,
+    hourlyPackages: { ...IXUS_HOURLY_PACKAGES },
+    dailyPackages: { ...STANDARD_DAILY_PACKAGES },
+    depositAmount: 100,
+    totalUnits: 1,
+    availableUnits: 1,
+    batteriesTotal: 2,
+    batteriesAvailable: 2,
+    lowBatteryThreshold: 1,
+    isActive: true,
+  },
+  {
+    id: 'cam_canon_ixus_160_gray',
+    name: 'Canon IXUS 160 (ดำ)',
+    brand: 'Canon',
+    category: 'Compact Vlog',
+    description:
+      'คอมแพคซีรีส์ IXUS บอดี้สีดำเท่คลาสสิก น้ำหนักเบาพกง่าย ซูมไกลได้ถึง 8x ถ่ายคาเฟ่ ทริปเที่ยว และเปิดแฟลชกลางคืนสวยคมชัด ใช้งานง่ายเหมาะกับมือใหม่',
+    specs: '20.0MP · Black Body · 8x Optical Zoom (5.0–40.0mm) · Smart Auto · Built-in Flash',
+    toneNote: 'โทนคลีนใสผิวเนียนสไตล์ IXUS มาตรฐาน ซูมไกล 8x (3 ชม. ฿100 / 1 วัน ฿270)',
+    toneImages: [],
+    realCameraImages: [],
+    imageUrl: camIxus160GrayImg,
+    hourlyRate: 100,
+    dailyRate: 270,
+    hourlyPackages: { ...IXUS_HOURLY_PACKAGES },
+    dailyPackages: { ...STANDARD_DAILY_PACKAGES },
+    depositAmount: 100,
+    totalUnits: 1,
+    availableUnits: 1,
+    batteriesTotal: 2,
+    batteriesAvailable: 2,
+    lowBatteryThreshold: 1,
+    isActive: true,
+  },
+  {
+    id: 'cam_canon_a2300_is_white',
+    name: 'Canon A2300 IS (ขาว)',
+    brand: 'Canon',
+    category: 'Street Pocket',
+    description:
+      'คอมแพคตัวเล็กพกง่ายสีขาวเงินมินิมอล ถ่ายคมสีฟิล์มวินเทจ ซูมได้ 5x พร้อมกันสั่น IS ใช้งานง่ายมากเหมาะกับมือใหม่ คาเฟ่ และถ่ายเปิดแฟลชกลางคืน',
+    specs: '16.0MP · White Body · 5x Optical Zoom (5.0–25.0mm) · IS · Built-in Flash',
+    toneNote: 'โทนอุ่นละมุน คอนทราสต์กำลังดีสไตล์ IXUS (3 ชม. ฿100 / 1 วัน ฿270)',
+    toneImages: [],
+    realCameraImages: [],
+    imageUrl: camA2300IsWhiteImg,
+    hourlyRate: 100,
+    dailyRate: 270,
+    hourlyPackages: { ...IXUS_HOURLY_PACKAGES },
+    dailyPackages: { ...STANDARD_DAILY_PACKAGES },
+    depositAmount: 100,
+    totalUnits: 1,
+    availableUnits: 1,
+    batteriesTotal: 2,
+    batteriesAvailable: 2,
+    lowBatteryThreshold: 1,
+    isActive: true,
+  },
+  {
+    id: 'cam_iphone_xr_white',
+    name: 'iPhone XR (ขาว)',
+    brand: 'Apple',
+    category: 'Compact Vlog',
+    description:
+      'เช่ากล้องโทรศัพท์ iPhone XR สีขาวมินิมอล ถ่ายคนหน้าชัดหลังเบลอ วิดีโอคมใส สีผิวธรรมชาติ ส่งรูปเข้ามือถือได้ทันที เหมาะกับคาเฟ่ คอนเทนต์ และถ่ายเซลฟี่',
+    specs: '12MP Camera · Portrait Mode · 4K Video · White Body · AirDrop Ready',
+    toneNote: 'โทนคลีนใสผิวธรรมชาติสไตล์กล้องไอโฟน (1 ชม. ฿67 · 3 ชม.+ ฿88/ชม. · 1 วัน ฿189)',
+    toneImages: [],
+    realCameraImages: [],
+    imageUrl: camIphoneXrWhiteImg,
+    hourlyRate: 67,
+    dailyRate: 189,
+    hourlyPackages: { ...PHONE_HOURLY_PACKAGES },
+    dailyPackages: { ...PHONE_DAILY_PACKAGES },
+    depositAmount: 100,
+    totalUnits: 1,
+    availableUnits: 1,
+    batteriesTotal: 1,
+    batteriesAvailable: 1,
+    lowBatteryThreshold: 0,
+    isActive: true,
+  },
+  {
+    id: 'cam_iphone_7_rosegold',
+    name: 'iPhone 7 (โรสโกลด์)',
+    brand: 'Apple',
+    category: 'Compact Vlog',
+    description:
+      'เช่ากล้องโทรศัพท์ iPhone 7 สีโรสโกลด์สุดน่ารัก โทนภาพละมุนฟีลวินเทจยุค 2016 พกง่ายน้ำหนักเบา ถ่ายรูปเปิดแฟลชและอัดวิดีโอคอนเทนต์สวยจบหลังเครื่อง',
+    specs: '12MP Camera · f/1.8 · 4K Video · Rose Gold Body · AirDrop Ready',
+    toneNote: 'โทนอุ่นละมุนสไตล์ไอโฟนรุ่นฮิต (1 ชม. ฿67 · 3 ชม.+ ฿88/ชม. · 1 วัน ฿189)',
+    toneImages: [],
+    realCameraImages: [],
+    imageUrl: camIphone7RoseGoldImg,
+    hourlyRate: 67,
+    dailyRate: 189,
+    hourlyPackages: { ...PHONE_HOURLY_PACKAGES },
+    dailyPackages: { ...PHONE_DAILY_PACKAGES },
+    depositAmount: 100,
+    totalUnits: 1,
+    availableUnits: 1,
+    batteriesTotal: 1,
+    batteriesAvailable: 1,
+    lowBatteryThreshold: 0,
     isActive: true,
   },
 ];

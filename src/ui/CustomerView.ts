@@ -51,6 +51,7 @@ import {
   getCameraDailyPackages,
   getCameraDailyScheduleSummary,
   getCameraDisplayImage,
+  getCameraHourlyDurations,
   getCameraHourlyPackages,
   getCameraRateSummary,
   getCustomerTicketStatusClasses,
@@ -986,7 +987,7 @@ export class CustomerController {
                   </button>
                 </div>
                 <div class="flex flex-wrap gap-2 tabular-nums">
-                  ${(this.rentalType === 'hourly' ? HOURLY_PACKAGE_DURATIONS : DAILY_PACKAGE_DURATIONS)
+                  ${(this.rentalType === 'hourly' ? getCameraHourlyDurations(selectedCam) : DAILY_PACKAGE_DURATIONS)
                     .map((d) => {
                       const activePkg = this.durationCount === d;
                       const pkgPrice = computeCameraRentalPrice(selectedCam, this.rentalType, d);
@@ -1034,7 +1035,7 @@ export class CustomerController {
                             .join('')}
                         </select>`
                       : `<select id="booking-duration-select" aria-label="เลือกชั่วโมงเช่า" class="sr-only">
-                          ${HOURLY_PACKAGE_DURATIONS.map(
+                          ${getCameraHourlyDurations(selectedCam).map(
                             (d) => `<option value="${d}" ${this.durationCount === d ? 'selected' : ''}>${d} ชม.</option>`,
                           ).join('')}
                         </select>`
@@ -1781,7 +1782,7 @@ export class CustomerController {
               </h1>
 
               <p class="text-sm sm:text-base text-[#5A444E] leading-relaxed max-w-xl">
-                รวมกล้อง Canon ดิจิทัล ${cameras.length} รุ่นยอดนิยมที่สายคาเฟ่และคอนเทนต์เลือกใช้ จัดเซ็ตพร้อมเมมโมรีการ์ด แบตเตอรี่ และสายคล้อง — เช็กคิวว่างแบบเรียลไทม์แล้วออกตั๋วส่ง LINE ร้านได้เลย
+                รวมกล้อง Canon ดิจิทัล &amp; iPhone ${cameras.length} รุ่นที่สายคาเฟ่และคอนเทนต์เลือกใช้ จัดเซ็ตพร้อมใช้งาน — เช็กคิวว่างแบบเรียลไทม์แล้วออกตั๋วส่ง LINE ร้านได้เลย
               </p>
 
               <div class="flex flex-wrap items-center gap-3 pt-1">
@@ -1799,7 +1800,7 @@ export class CustomerController {
               <div class="grid grid-cols-3 gap-4 pt-5 border-t border-[#EBCBD6] text-xs">
                 <div>
                   <p class="text-[#6E5660]">เรทเริ่มต้นรายชม. / รายวัน</p>
-                  <p class="mt-1 font-display text-base sm:text-lg font-bold text-[#B9375E] tabular-nums">฿100 / 3 ชม. · ฿270 / วัน</p>
+                  <p class="mt-1 font-display text-sm sm:text-base font-bold text-[#B9375E] tabular-nums">฿67/ชม. (iPhone) · ฿100/3 ชม. (IXUS)</p>
                 </div>
                 <div>
                   <p class="text-[#6E5660]">โปรเช่าเกิน 2 วัน</p>
@@ -1813,19 +1814,36 @@ export class CustomerController {
             </div>
 
             <div class="lg:col-span-6 flex flex-col justify-between overflow-hidden rounded-3xl border border-[#DFB9C7] bg-[#FCEEF3] shadow-sm">
-              <div class="flex items-center justify-between px-5 pt-4 pb-1 text-xs text-[#6E5660]">
-                <span class="font-semibold text-[#9E2B4D]">คอลเลกชันกล้องของทางร้าน (Real Stock)</span>
-                <span class="tabular-nums">${cameras.length} รุ่นพร้อมให้บริการ</span>
+              <div class="flex items-center justify-between px-5 pt-4 pb-2 text-xs text-[#6E5660]">
+                <span class="font-semibold text-[#9E2B4D]">กล้องที่มีจริงพร้อมให้เช่าของทางร้าน</span>
+                <span class="tabular-nums">${cameras.filter((c) => c.isActive !== false).length} / ${cameras.length} รุ่น</span>
               </div>
-              <div class="flex-1 flex items-center justify-center px-4 py-3 bg-[#FAF2F5]">
-                <div class="w-full aspect-[16/9] overflow-hidden rounded-2xl border border-[#EBCBD6] bg-[#FAF2F5] flex items-center justify-center">
-                  <img src="${escapeHtml(this.getStoreGroupDisplayImage(settings))}" alt="กล้องรวมของร้าน thebunny cammy" referrerPolicy="no-referrer" class="w-full h-full object-contain" />
+              <div class="flex-1 px-3 pb-3 pt-1 bg-[#FAF2F5]">
+                <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-5 gap-1.5 sm:gap-2">
+                  ${cameras
+                    .filter((c) => c.isActive !== false)
+                    .map(
+                      (c) => `
+                        <button
+                          type="button"
+                          data-select-cam="${escapeHtml(c.id)}"
+                          title="${escapeHtml(c.name)}"
+                          class="group overflow-hidden rounded-xl border border-[#EBCBD6] bg-white hover:border-[#B9375E] transition-colors flex flex-col"
+                        >
+                          <div class="w-full aspect-[4/3] bg-[#FAF2F5] overflow-hidden flex items-center justify-center">
+                            ${renderCameraImageOrBlank(c, { hint: c.name, imgClass: 'h-full w-full object-contain p-0.5 group-hover:scale-105 transition-transform' })}
+                          </div>
+                          <span class="w-full truncate px-1 py-0.5 text-[9px] font-semibold text-[#23191E] text-center bg-white">${escapeHtml(c.name.replace(/^Canon\s+/i, ''))}</span>
+                        </button>
+                      `,
+                    )
+                    .join('')}
                 </div>
               </div>
               <div class="bg-[#23191E] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p class="text-[11px] text-[#F9D5E2]">โทนฟิล์ม · แฟลชผิวเนียน · เช็กสภาพก่อนส่งทุกเครื่อง</p>
-                  <p class="font-display text-sm sm:text-base font-semibold text-white">Canon IXY / IXUS / PowerShot — แยกครบทุกเครื่องพร้อมถ่าย</p>
+                  <p class="font-display text-sm sm:text-base font-semibold text-white">Canon IXY / IXUS / A-Series &amp; iPhone — ตามสต็อกจริง</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
                   <button type="button" data-open-poster-modal="1" class="rounded-full border border-white/30 bg-white/10 px-4 py-2 text-xs font-medium text-white hover:bg-[#B9375E] transition-colors whitespace-nowrap shrink-0">
@@ -1914,7 +1932,7 @@ export class CustomerController {
                         <thead>
                           <tr class="border-b border-[#F2DCE4] text-[11px] text-[#6E5660]">
                             <th class="py-2.5 px-4 font-semibold">ระยะเวลา</th>
-                            <th class="py-2.5 px-3 font-semibold text-center">IXUS / A-Series<br /><span class="font-normal text-[10px]">(12 รุ่นมาตรฐาน)</span></th>
+                            <th class="py-2.5 px-3 font-semibold text-center">IXUS / A-Series<br /><span class="font-normal text-[10px]">(14 รุ่นมาตรฐาน)</span></th>
                             <th class="py-2.5 px-3 font-semibold text-center text-[#9E2B4D]">Canon IXY 430F<br /><span class="font-normal text-[10px]">(สีชมพู)</span></th>
                           </tr>
                         </thead>
@@ -1979,7 +1997,7 @@ export class CustomerController {
                         <thead>
                           <tr class="border-b border-[#F2DCE4] text-[11px] text-[#6E5660]">
                             <th class="py-2.5 px-4 font-semibold">จำนวนวัน</th>
-                            <th class="py-2.5 px-2.5 font-semibold text-center">IXUS / A-Series<br /><span class="font-normal text-[10px]">(12 รุ่นมาตรฐาน)</span></th>
+                            <th class="py-2.5 px-2.5 font-semibold text-center">IXUS / A-Series<br /><span class="font-normal text-[10px]">(14 รุ่นมาตรฐาน)</span></th>
                             <th class="py-2.5 px-2.5 font-semibold text-center text-[#9E2B4D]">Canon IXY 430F<br /><span class="font-normal text-[10px]">(สีชมพู)</span></th>
                             <th class="py-2.5 px-3 font-semibold hidden sm:table-cell">สิทธิพิเศษ &amp; ของแถม</th>
                           </tr>
@@ -2036,6 +2054,16 @@ export class CustomerController {
                 </div>
               `;
             })()}
+
+            <div class="rounded-2xl border border-[#EBCBD6] bg-[#FFF8FA] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="space-y-0.5">
+                <p class="font-semibold text-[#9E2B4D]">เช่ากล้องโทรศัพท์ (iPhone XR ขาว · iPhone 7 โรสโกลด์)</p>
+                <p class="text-[#5A444E] tabular-nums">1 ชม. <strong>฿67</strong> · 2 ชม. <strong>฿134</strong> · 3 ชม. ขึ้นไป <strong>ชม.ละ ฿88</strong> · รายวัน <strong>฿189 / วัน</strong></p>
+              </div>
+              <button type="button" data-select-cam="cam_iphone_xr_white" class="rounded-full border border-[#B9375E] bg-white px-3.5 py-1.5 text-[11px] font-semibold text-[#9E2B4D] hover:bg-[#B9375E] hover:text-white transition-colors whitespace-nowrap shrink-0">
+                เลือกเช่า iPhone →
+              </button>
+            </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center rounded-2xl border border-[#F2DCE4] bg-[#FFFDFD] p-4 text-xs">
               <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-4 divide-y sm:divide-y-0 sm:divide-x divide-[#F2DCE4]">
@@ -2260,13 +2288,9 @@ export class CustomerController {
                 </div>`
               : `<div class="space-y-3">
                   <div class="flex items-center justify-between gap-2 text-xs text-[#6E5660]">
-                    <span>เลื่อนดูกล้องทั้งหมด ${visibleCameras.length} รุ่นในแถวเดียว (แนวนอน) →</span>
-                    <div class="flex items-center gap-1.5">
-                      <button type="button" data-rail-scroll="#catalog-cam-rail" data-rail-dir="-1" aria-label="เลื่อนกล้องไปทางซ้าย" class="h-8 w-8 rounded-full border border-[#DFB9C7] bg-white text-sm font-bold text-[#23191E] hover:border-[#B9375E] shadow-xs">‹</button>
-                      <button type="button" data-rail-scroll="#catalog-cam-rail" data-rail-dir="1" aria-label="เลื่อนกล้องไปทางขวา" class="h-8 w-8 rounded-full border border-[#DFB9C7] bg-white text-sm font-bold text-[#23191E] hover:border-[#B9375E] shadow-xs">›</button>
-                    </div>
+                    <span>กล้องทั้งหมด ${visibleCameras.length} รุ่น (เรียง 3 คอลัมน์ลงมา กดเลือกเพื่อจองได้เลย)</span>
                   </div>
-                  <div id="catalog-cam-rail" class="flex overflow-x-auto snap-x snap-mandatory gap-5 pb-3 scroll-smooth">
+                  <div id="catalog-cam-rail" class="grid grid-cols-3 gap-2 sm:gap-4">
             ${visibleCameras
               .map((cam) => {
                 const summary = getCameraRateSummary(cam);
@@ -2277,7 +2301,7 @@ export class CustomerController {
                 const isDayFull = !isQueueClosed && (lockedOut || camSched.freeHours.length === 0);
                 const hasPartialQueue = !isQueueClosed && !isDayFull && camSched.bookedIntervals.length > 0;
                 return `
-              <article class="w-[348px] sm:w-[468px] shrink-0 snap-start flex flex-row overflow-hidden rounded-2xl border ${
+              <article class="flex flex-col overflow-hidden rounded-xl sm:rounded-2xl border ${
                 isQueueClosed
                   ? 'border-stone-300 bg-stone-50/95'
                   : selectedCam.id === cam.id
@@ -2286,9 +2310,9 @@ export class CustomerController {
                       ? 'border-rose-300 bg-white'
                       : 'border-[#EBCBD6] bg-white'
               } transition-all duration-200 hover:-translate-y-0.5 shadow-sm">
-                <div class="relative w-[144px] sm:w-[196px] shrink-0 overflow-hidden bg-[#FAF2F5] flex items-center justify-center border-r border-[#F2DCE4]">
-                  ${renderCameraImageOrBlank(cam, { hint: `รอรูป ${cam.name}`, imgClass: 'h-full w-full object-contain p-2.5' })}
-                  <span class="absolute top-2 left-2 rounded-md px-2 py-0.5 text-[10px] font-semibold shadow-sm ${
+                <div class="relative w-full aspect-[4/3] overflow-hidden bg-[#FAF2F5] flex items-center justify-center border-b border-[#F2DCE4]">
+                  ${renderCameraImageOrBlank(cam, { hint: `รอรูป ${cam.name}`, imgClass: 'h-full w-full object-contain p-1 sm:p-2' })}
+                  <span class="absolute top-1 left-1 sm:top-2 sm:left-2 rounded px-1.5 py-0.5 text-[9px] sm:text-[10px] font-semibold shadow-sm ${
                     isQueueClosed
                       ? 'bg-[#23191E] text-rose-200'
                       : isDayFull
@@ -2299,65 +2323,37 @@ export class CustomerController {
                   }">
                     ${
                       isQueueClosed
-                        ? 'ปิดรับคิวชั่วคราว'
+                        ? 'ปิดคิว'
                         : lockedOut
-                          ? 'เต็ม · รอคืน'
+                          ? 'รอคืน'
                           : isDayFull
-                            ? 'คิวเต็ม'
+                            ? 'เต็ม'
                             : hasPartialQueue
-                              ? 'มีจองบางช่วง'
-                              : 'ว่างพร้อมเช่า'
+                              ? 'มีจอง'
+                              : 'ว่าง'
                     }
                   </span>
                 </div>
-                <div class="flex flex-1 min-w-0 flex-col p-3.5 sm:p-4 space-y-2">
+                <div class="flex flex-1 min-w-0 flex-col p-2 sm:p-3.5 space-y-1 sm:space-y-1.5">
                   <div>
-                    <div class="text-[11px] text-[#6E5660] truncate">
-                      <span>${escapeHtml(cam.brand)}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>${escapeHtml(cam.category)}</span>
-                    </div>
-                    <h3 class="font-display text-sm sm:text-base font-semibold text-[#23191E] leading-snug truncate">${escapeHtml(cam.name)}</h3>
+                    <p class="hidden sm:block text-[10px] text-[#6E5660] truncate">${escapeHtml(cam.brand)} · ${escapeHtml(cam.category)}</p>
+                    <h3 class="font-display text-[11px] sm:text-sm font-semibold text-[#23191E] leading-tight line-clamp-2">${escapeHtml(cam.name)}</h3>
                   </div>
-                  <p class="text-[11px] text-[#9E2B4D] font-medium leading-snug line-clamp-2">${escapeHtml(cam.toneNote || 'โทนผิวสวยเปิดแฟลชละมุน')}</p>
+                  <p class="hidden sm:block text-[11px] text-[#9E2B4D] font-medium leading-snug line-clamp-1">${escapeHtml(cam.toneNote || 'โทนผิวสวยเปิดแฟลชละมุน')}</p>
                   ${
                     cam.blemishNote?.trim()
-                      ? `<p class="text-[11px] font-bold text-[#23191E] leading-snug line-clamp-1">ตำหนิ: ${escapeHtml(cam.blemishNote.trim())}</p>`
-                      : `<p class="text-[11px] text-[#5A444E] leading-snug line-clamp-1">${escapeHtml(cam.description)}</p>`
+                      ? `<p class="hidden sm:block text-[10px] font-bold text-[#23191E] leading-snug line-clamp-1">ตำหนิ: ${escapeHtml(cam.blemishNote.trim())}</p>`
+                      : ''
                   }
 
-                  <p class="text-[11px] font-medium tabular-nums truncate ${
-                    isQueueClosed
-                      ? 'text-stone-700 font-semibold'
-                      : isDayFull
-                        ? 'text-rose-700'
-                        : hasPartialQueue
-                          ? 'text-amber-800'
-                          : 'text-emerald-700'
-                  }">
-                    ${
-                      isQueueClosed
-                        ? 'ปิดรับคิวหน้าเว็บชั่วคราว'
-                        : lockedOut
-                          ? 'กำลังเช่าอยู่ (รอร้านอัปเดตคืน)'
-                          : isDayFull
-                            ? `${escapeHtml(this.dateKey)}: คิวเต็มแล้ว`
-                            : hasPartialQueue
-                              ? `จองแล้ว ${escapeHtml(camSched.bookedRangesLabel)}`
-                              : `${escapeHtml(this.dateKey)}: ว่างทั้งวัน`
-                    }
-                  </p>
-
-                  <div class="mt-auto pt-2 border-t border-[#F2DCE4] space-y-2">
-                    <div class="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-                      <span class="font-display text-sm sm:text-base font-bold text-[#23191E]">
-                        ${formatTHB(summary.minHourlyPrice)}<span class="text-[11px] font-normal text-[#6E5660]">/${summary.minHourlyLabel}</span> · ${formatTHB(summary.oneDayPrice)}<span class="text-[11px] font-normal text-[#6E5660]">/วัน</span>
-                      </span>
-                      <span class="text-[11px] text-[#6E5660] hidden sm:inline">7 วัน ${formatTHB(summary.sevenDayPrice)}</span>
+                  <div class="mt-auto pt-1.5 border-t border-[#F2DCE4] space-y-1.5">
+                    <div class="text-[10px] sm:text-xs font-display font-bold text-[#23191E] tabular-nums leading-tight">
+                      <span>${formatTHB(summary.minHourlyPrice)}<span class="font-normal text-[#6E5660]">/${summary.minHourlyLabel}</span></span>
+                      <span class="block sm:inline sm:ml-1 text-[#9E2B4D]">${formatTHB(summary.oneDayPrice)}<span class="font-normal text-[#6E5660]">/วัน</span></span>
                     </div>
 
-                    <div class="flex items-center justify-between gap-2 text-xs">
-                      <div class="flex items-center gap-2 text-[#6E5660] text-[11px]">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                      <div class="hidden sm:flex items-center gap-1.5 text-[#6E5660] text-[11px]">
                         <button type="button" data-tone-cam="${escapeHtml(cam.id)}" class="font-medium text-[#9E2B4D] hover:underline underline-offset-2 whitespace-nowrap">
                           ${(cam.toneImages?.length || 0) > 0 ? `โทน (${cam.toneImages!.length})` : 'รายละเอียด'}
                         </button>
@@ -2368,13 +2364,13 @@ export class CustomerController {
                       </div>
                       ${
                         isQueueClosed
-                          ? `<button type="button" disabled class="rounded-full bg-stone-300 px-3 py-1.5 text-[11px] font-semibold text-stone-600 cursor-not-allowed whitespace-nowrap shrink-0">
-                              ปิดรับคิว
+                          ? `<button type="button" disabled class="w-full sm:w-auto rounded-full bg-stone-300 px-2 py-1 text-[10px] sm:text-[11px] font-semibold text-stone-600 cursor-not-allowed whitespace-nowrap">
+                              ปิดคิว
                             </button>`
-                          : `<button type="button" data-select-cam="${escapeHtml(cam.id)}" class="rounded-full ${
+                          : `<button type="button" data-select-cam="${escapeHtml(cam.id)}" class="w-full sm:w-auto rounded-full ${
                               isDayFull ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#B9375E] hover:bg-[#9E2B4D]'
-                            } px-3.5 py-1.5 text-[11px] font-semibold text-white transition-colors whitespace-nowrap shrink-0">
-                              ${lockedOut ? 'เต็ม · รอคืน' : isDayFull ? 'เต็ม · ดูวันอื่น' : 'จองรุ่นนี้ →'}
+                            } px-2 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold text-white transition-colors whitespace-nowrap">
+                              ${lockedOut ? 'รอคืน' : isDayFull ? 'ดูวันอื่น' : 'จองรุ่นนี้'}
                             </button>`
                       }
                     </div>
@@ -4349,10 +4345,11 @@ export class CustomerController {
         const slots = this.getSlots();
         this.rentalType = 'hourly';
         this.useFreeSixth = false;
-        const durationsDesc = [...HOURLY_PACKAGE_DURATIONS].reverse();
-        const minFirst = HOURLY_PACKAGE_DURATIONS;
-        let pickedDur = 3;
-        let snapped = this.findFirstAvailableStartForDuration(cam, this.dateKey, 'hourly', 3, slots);
+        const camHourlyDurs = getCameraHourlyDurations(cam);
+        const durationsDesc = [...camHourlyDurs].reverse();
+        const minFirst = camHourlyDurs;
+        let pickedDur = minFirst[0];
+        let snapped = this.findFirstAvailableStartForDuration(cam, this.dateKey, 'hourly', pickedDur, slots);
         if (!snapped) {
           for (const d of durationsDesc) {
             const cand = this.findFirstAvailableStartForDuration(cam, this.dateKey, 'hourly', d, slots);
@@ -4503,7 +4500,7 @@ export class CustomerController {
         let autoAdjustedDur = false;
 
         if (chosenMin === undefined) {
-          for (const d of [...HOURLY_PACKAGE_DURATIONS].reverse()) {
+          for (const d of [...getCameraHourlyDurations(cam)].reverse()) {
             const fitM = minutesOrder.find((m) =>
               this.doesSlotFit(cam, this.dateKey, pickedHour, m, 'hourly', d, slots),
             );

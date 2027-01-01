@@ -21,6 +21,9 @@ function getCameraModelPalette(cam: CameraItem): CameraPalette {
   if (id.includes('a2400') || name.includes('a2400')) {
     return { body: 0x1e1d22, accent: 0x35333c, grip: 0x131216, roughness: 0.42, metalness: 0.35 };
   }
+  if (id.includes('ixus_115_hs_black') || (id.includes('115') && (name.includes('เทา') || name.includes('ดำ')))) {
+    return { body: 0x3f3f46, accent: 0x71717a, grip: 0x27272a, roughness: 0.3, metalness: 0.62 };
+  }
   if (id.includes('ixus_115') || name.includes('115')) {
     return { body: 0x1d4ed8, accent: 0x3b82f6, grip: 0x173da6, roughness: 0.24, metalness: 0.68 };
   }
@@ -36,8 +39,22 @@ function getCameraModelPalette(cam: CameraItem): CameraPalette {
   if (id.includes('470') || name.includes('470')) {
     return { body: 0xd5b8c2, accent: 0xead7de, grip: 0xbc9ba7, roughness: 0.28, metalness: 0.68 };
   }
+  if (id.includes('ixus_160') || name.includes('160')) {
+    return { body: 0x18181b, accent: 0x3f3f46, grip: 0x0f0f12, roughness: 0.32, metalness: 0.45 };
+  }
+  if (id.includes('a2300') || name.includes('2300')) {
+    return { body: 0xe5e7eb, accent: 0xf4f4f5, grip: 0x3f3f46, roughness: 0.28, metalness: 0.6 };
+  }
+  if (id.includes('iphone_xr')) {
+    return { body: 0xf4f4f5, accent: 0xd4d4d8, grip: 0xe4e4e7, roughness: 0.18, metalness: 0.4 };
+  }
+  if (id.includes('iphone_7')) {
+    return { body: 0xe8c3ba, accent: 0xf5ddd7, grip: 0xd8a89d, roughness: 0.24, metalness: 0.65 };
+  }
   if (
     id.includes('ixy_25') ||
+    id.includes('ixy_digital_500') ||
+    id.includes('500') ||
     id.includes('750') ||
     id.includes('970') ||
     id.includes('950')

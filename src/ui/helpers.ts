@@ -50,8 +50,32 @@ export const IXY430F_DAILY_PACKAGES: Record<string, number> = {
   '7': 800,
 };
 
+export const PHONE_HOURLY_PACKAGES: Record<string, number> = {
+  '1': 67,
+  '2': 134,
+  '3': 264,
+  '4': 352,
+  '5': 440,
+  '6': 528,
+  '7': 616,
+};
+
+export const PHONE_DAILY_PACKAGES: Record<string, number> = {
+  '1': 189,
+};
+
 export const HOURLY_PACKAGE_DURATIONS = [3, 4, 5, 6, 7];
 export const DAILY_PACKAGE_DURATIONS = [1, 2, 3, 4, 5, 6, 7];
+
+export function getCameraHourlyDurations(cam?: CameraItem | null): number[] {
+  if (!cam) return HOURLY_PACKAGE_DURATIONS;
+  const pkgs = getCameraHourlyPackages(cam);
+  const keys = Object.keys(pkgs)
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n > 0 && pkgs[String(n)] > 0)
+    .sort((a, b) => a - b);
+  return keys.length > 0 ? keys : HOURLY_PACKAGE_DURATIONS;
+}
 
 export function sanitizePackageMap(
   raw?: Record<string, number>,
@@ -86,6 +110,9 @@ export function getCameraHourlyPackages(cam: CameraItem): Record<string, number>
   ) {
     return { ...IXUS_HOURLY_PACKAGES };
   }
+  if (lower.includes('iphone')) {
+    return { ...PHONE_HOURLY_PACKAGES };
+  }
   return {};
 }
 
@@ -95,6 +122,9 @@ export function getCameraDailyPackages(cam: CameraItem): Record<string, number> 
   const lower = cam.name.toLowerCase();
   if (lower.includes('430') || cam.dailyRate === 350) {
     return { ...IXY430F_DAILY_PACKAGES };
+  }
+  if (lower.includes('iphone') || cam.dailyRate === 189) {
+    return { ...PHONE_DAILY_PACKAGES };
   }
   if (
     cam.dailyRate === 270 ||

@@ -246,6 +246,28 @@ const LEGACY_PAIR_IMAGE_FALLBACK_ID: Record<string, string> = {
   cam_canon_ixus_80_is: 'cam_canon_ixus_80_is_pink',
 };
 
+const NEW_ARRIVAL_CAMERA_IDS = [
+  'cam_canon_ixy_digital_500',
+  'cam_canon_ixus_160_gray',
+  'cam_canon_a2300_is_white',
+  'cam_iphone_xr_white',
+  'cam_iphone_7_rosegold',
+] as const;
+
+const REMOVED_CAMERA_IDS = new Set(['cam_canon_ixy_25_is']);
+
+function appendMissingNewArrivalCameras(list: CameraItem[]): CameraItem[] {
+  const merged = list.filter((c) => !REMOVED_CAMERA_IDS.has(c.id));
+  const existingIds = new Set(merged.map((c) => c.id));
+  for (const id of NEW_ARRIVAL_CAMERA_IDS) {
+    if (!existingIds.has(id)) {
+      const def = DEFAULT_CAMERA_MAP.get(id);
+      if (def) merged.push({ ...def });
+    }
+  }
+  return sortCamerasCatalog(merged);
+}
+
 function sanitizeRealCameraImages(images?: unknown): string[] {
   if (!Array.isArray(images)) return [];
   return images
@@ -276,13 +298,26 @@ function normalizeCameraFromCloud(raw: Partial<CameraItem> & { id: string }): Ca
   const batteriesTotal = Math.max(0, Math.min(1000, Math.round(raw.batteriesTotal ?? def?.batteriesTotal ?? 2)));
   const batteriesAvailable = Math.max(0, Math.min(batteriesTotal, Math.round(raw.batteriesAvailable ?? batteriesTotal)));
 
+  const rawName = raw.name || def?.name || raw.id;
+  const isLegacy115BlackLabel =
+    raw.id === 'cam_canon_ixus_115_hs_black' && rawName.trim() === 'Canon IXUS 115 HS (ดำ)';
+  const isLegacy160GrayLabel =
+    raw.id === 'cam_canon_ixus_160_gray' && rawName.trim() === 'Canon IXUS 160 (เทาเข้ม)';
+  const useUpdatedLabel = isLegacy115BlackLabel || isLegacy160GrayLabel;
+
   return {
     id: raw.id,
-    name: clampStr(raw.name || def?.name || raw.id, BLUEPRINT_LIMITS.nameMax),
+    name: clampStr(useUpdatedLabel && def ? def.name : rawName, BLUEPRINT_LIMITS.nameMax),
     brand: clampStr(raw.brand || def?.brand || 'Canon', BLUEPRINT_LIMITS.brandMax),
     category: raw.category || def?.category || 'Compact Vlog',
-    description: clampStr(raw.description || def?.description || '-', BLUEPRINT_LIMITS.descriptionMax),
-    specs: clampStr(raw.specs || def?.specs || '-', BLUEPRINT_LIMITS.specsMax),
+    description: clampStr(
+      useUpdatedLabel && def ? def.description : raw.description || def?.description || '-',
+      BLUEPRINT_LIMITS.descriptionMax,
+    ),
+    specs: clampStr(
+      useUpdatedLabel && def ? def.specs : raw.specs || def?.specs || '-',
+      BLUEPRINT_LIMITS.specsMax,
+    ),
     toneNote: clampStr(raw.toneNote ?? def?.toneNote ?? '', BLUEPRINT_LIMITS.toneNoteMax),
     blemishNote: clampStr(raw.blemishNote || '', BLUEPRINT_LIMITS.blemishNoteMax),
     toneImages: Array.isArray(raw.toneImages) ? raw.toneImages.slice(0, BLUEPRINT_LIMITS.toneImagesMaxCount) : [],
@@ -1025,7 +1060,7 @@ export async function fetchCamerasOnce(): Promise<{ cameras: CameraItem[]; seede
       if (snap.empty) {
         return { cameras: DEFAULT_CAMERAS, seeded: false };
       }
-      const list = sortCamerasCatalog(
+      const list = appendMissingNewArrivalCameras(
         snap.docs.map((d) => normalizeCameraFromCloud({ ...(d.data() as CameraItem), id: d.id })),
       );
       return { cameras: list, seeded: true };
@@ -1054,7 +1089,7 @@ export function subscribePublicCameras(
         onData({ cameras: DEFAULT_CAMERAS, seeded: false });
         return;
       }
-      const list = sortCamerasCatalog(
+      const list = appendMissingNewArrivalCameras(
         snap.docs.map((d) => normalizeCameraFromCloud({ ...(d.data() as CameraItem), id: d.id })),
       );
       onData({ cameras: list, seeded: true });
@@ -2903,6 +2938,25 @@ export async function ensureCloudSeededOnAdminLogin(): Promise<{
         if (!openLegacyCamIds.has('cam_canon_ixus_80_is')) {
           batch.delete(doc(db, 'cameras', 'cam_canon_ixus_80_is'));
           existingCamMap.delete('cam_canon_ixus_80_is');
+          batchWrites += 1;
+        }
+      }
+      for (const newId of NEW_ARRIVAL_CAMERA_IDS) {
+        if (!existingCamMap.has(newId)) {
+          const def = DEFAULT_CAMERA_MAP.get(newId);
+          if (def) {
+            const seededItem: CameraItem = { ...def };
+            batch.set(doc(db, 'cameras', sanitizeId(def.id)), serializeCameraForCloud(seededItem));
+            existingCamMap.set(def.id, seededItem);
+            seededCameras += 1;
+            batchWrites += 1;
+          }
+        }
+      }
+      for (const removedId of REMOVED_CAMERA_IDS) {
+        if (existingCamMap.has(removedId) && !openLegacyCamIds.has(removedId)) {
+          batch.delete(doc(db, 'cameras', removedId));
+          existingCamMap.delete(removedId);
           batchWrites += 1;
         }
       }
